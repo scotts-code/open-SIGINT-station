@@ -5,6 +5,7 @@ import Foundation
 import SIGINTDetect
 import SIGINTMeasure
 @testable import SIGINTDisplay
+import SIGINTOperations
 import SIGINTSources
 @testable import SIGINTUI
 import XCTest

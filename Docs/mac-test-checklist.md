@@ -400,12 +400,12 @@ With the `oth` recording playing:
   sweep rate near 43 or 86 sweeps per second (the scene's two OTH sweeps).
 - [ ] ⇧-drag a box around the whole 40 kHz wide sweep (13.82 to 13.86 MHz)
   and choose **Identify**. The inspector should open and measure by itself.
-  Beside the swept signal's name expect "Likely JORN": the test signal is
-  made up, but its width and rate fit that radar. Open the candidate to see
-  which values agree, and "Closest signals ruled out" to see why others
-  don't.
+  Beside the swept signal's name expect "Unknown": the test signal is made
+  up, and no radar is reported with that width and rate together. Open the
+  line. Under "Over-the-horizon radar?" expect a ranking that says what fits
+  and what doesn't, with "Other explanations" below it.
 - [ ] Do the same around the 80 kHz wide sweep (13.94 to 14.02 MHz). Expect
-  "Unknown", because no radar in the library sweeps 86 times a second.
+  "Likely Chinese OTH-SW radar", whose published width and rate it copies.
 - [ ] In the inspector's **Signals** list, expect one line per signal,
   strongest first. Click a line: it should open to its measurements and
   matches, and the signal should light up on the plots. Click it again to
@@ -517,19 +517,31 @@ Play `synthetic_radar.sigmf-meta` with the raw IQ buffer at its shortest.
 - [ ] Open a recording. Beside the playback slider at the bottom are the time
   it was recorded and the time played, such as
   "Dec 29, 2026, 01:36:35 · 0:03.2 of 0:09.8".
-  Drag the slider left without letting go: the text says "Back", how far, and
-  the time it will go to. Let go: a dotted white line on the waterfall says
-  the same, and new lines carry on above it. Drag right: it says "Ahead".
-  The slider keeps its length throughout, and no "samples dropped" appears.
+  Drag the slider left without letting go: the waterfall and the spectrum
+  follow it, and the text says "Back", how far, and the time. Let go: it plays
+  on from there, with no jump in the picture. Drag right: it says "Ahead". The
+  slider keeps its length throughout, and no "samples dropped" appears.
+- [ ] Above the slider is a small picture of the whole recording, with a white
+  line that stays in line with the slider's knob from one end to the other.
+  Click or drag on it: that does the same as the slider. For a long recording
+  the text beside it says how much of the file it samples.
+- [ ] Pause the recording and drag the slider: the picture follows. Let go: it
+  stays paused on the new picture. Press play: new lines carry on above it.
+  Try it zoomed in, and with a long recording at 2 MS/s or more: the picture
+  may be rough while you drag, and sharpens when you stop.
 - [ ] The times down the left of the waterfall, at the pointer and on a box are
   when the signal was recorded, the same as in the inspector. Let the recording
   run past its end: a dotted line says "recording starts over", and the times
   begin again above it. Then open a receiver: new lines show the time now.
-- [ ] Pause the recording, move the slider twice, and press play: one dotted
-  line, for the whole move.
-- [ ] Move the recording's slider back, then draw a box on the older lines.
-  The label, the box's name and the tool bar should say it has no raw signal.
-  The quit window should list it grayed out.
+- [ ] Scroll the waterfall back after moving the slider: a dotted line says
+  "recording moved back" or "ahead" and how far, where the new part begins.
+- [ ] Move the recording's slider back, then draw a box on the older lines, and
+  another on a part you only moved to without playing. Both should have their
+  raw signal: press ⌘I, and the Inspector shows the same signal as the
+  waterfall, at the same times. No raw IQ limit line shows on the recording.
+- [ ] Close the recording and draw a box on its lines. The label, the box's name
+  and the tool bar should say it has no raw signal. The quit window should list
+  it grayed out. The boxes drawn before still have theirs.
 - [ ] While the waterfall is paused with a box on it, nothing should be drawn
   half over something else: the Live button, the radar labels, the box's name
   and frequencies, the tool bar, the "raw IQ limit" label and the pointer's
@@ -764,8 +776,9 @@ access points the import listed; whether Wireshark opened the export.
   the third chirp should read exactly 80 kHz/s. Restore Defaults puts the
   list back.
 - [ ] Turn on Listen for Chirps with the simulated receiver running. The
-  window should say which frequencies it is listening to, and find nothing.
-  Turn it off again.
+  window should say which frequencies it is listening to, and add a "Heard
+  once" row about every 2 seconds: the simulated band has a sweep of its own
+  from 9.5 to 10.1 MHz (300 kHz/s). Turn it off again.
 
 **Report:** the three rows (a screenshot is best), and anything in the window
 that is cut off or hard to read.
@@ -837,6 +850,12 @@ use (light or dark), and anything cut off or hard to read.
   "Analysis band". Now ⇧-drag on the waterfall starting right on a line: it
   draws a box. ⇧-drag the line on the spectrum: it moves, and with ⇧ held the
   pointer over it is a two-way arrow. ✕ beside the name removes both lines.
+- [ ] Type the analysis band: in the sidebar's Signals tab, type a center in the
+  empty Center field and press Return: two yellow lines appear around it. Type
+  `25k` for Width: the lines close in on the same center, and From and to change
+  with them. Drag the Width slider: the lines follow smoothly. Type a new From:
+  only the lower line moves. Type a From above the upper edge: the whole band
+  moves there, as wide as before. Turn Auto on: all four fields go empty.
 - [ ] Time on the waterfall: let it run for five minutes, then choose the
   longest time from **Time on screen** at the bottom right. All five minutes
   show at once, new lines still come in at the top, and the clock times, boxes
@@ -1104,6 +1123,12 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
 - [ ] With Tuner 2 shown, turn Dual tuner off: Tuner 2 keeps running alone on
   its own frequency, input and gain. Turn it on again: Tuner 2 stays shown as it
   was, and Tuner 1 comes back on its own settings.
+- [ ] With one tuner at 6 MS/s, turn Dual tuner on (2 MS/s each), then off: the
+  Sample rate pop-up button is back at 6 MS/s. Do it again, but quit and reopen the
+  app while Dual tuner is on: turning it off still goes back to 6 MS/s.
+- [ ] Give the two tuners different frequencies and gains, turn Dual tuner off,
+  quit and reopen the app, then turn Dual tuner on: both tuners are back on
+  their own frequency and gain.
 - [ ] With Tuner 1 on an FM broadcast station and Tuner 2 on another band
   (1090 MHz, say), turn Dual tuner off and on and show Tuner 2 straight away,
   without retuning it: it shows its own band at once, not Tuner 1's stations
@@ -1530,7 +1555,7 @@ Not tried on the air yet (2026-12-30).
 
 **Report:** the headline and the check's text for each box, and the saved files.
 
-### C9. Live FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV, ADS-B, FreeDV and HD Radio (Phase 3 and 4 gates, PR 43)
+### C9. Live FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV, SELCAL, ADS-B, FreeDV and HD Radio (Phase 3 and 4 gates, PR 43)
 
 Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for these, except the first
 three steps, which need only the main window.
@@ -1540,8 +1565,9 @@ The Decode menu is right after the Listen menu.
   line named Decode should be at the bottom of the main window. In Add Decoder, FT8 should be
   under "Can run now" with "at 7.074 MHz", and ADS-B under "Nothing to read here
   now". Choose FT8: a violet tab should open and messages should come every 15 s,
-  the newest at the bottom, and no window should open. Scroll up in the text: it should stay
-  where you put it when new messages come. Add RTTY, go back and forth between the tabs, press
+  the newest at the top, and no window should open. Scroll down in the text: it should stand
+  still when new messages come, and "Show 3 New" should appear and go back to the top. Same in
+  the Decoders window's Messages list. Add RTTY, go back and forth between the tabs, press
   Listen Here on FT8 (Listen should go to 7.074 MHz), then press Stop.
 - [ ] **Decode panel, size:** drag its top edge, double-click the edge, fold it with the
   triangle, hide it with View > Decode Panel, then click a violet name above the waterfall:
@@ -1649,6 +1675,11 @@ The Decode menu is right after the Listen menu.
   Files; Decode > Decoder Settings… should open Decoders; the timer menu's Choose
   Timers… should open General. Try each with the Settings window already open on
   another tab.
+- [ ] **Save folder in Settings:** under the folder in Settings > Files should be its
+  drive's name and the space available, such as "Macintosh HD: 812 GB available", then
+  the room for recording. Choose a folder on another drive: the name should change.
+- [ ] **Labels beside number sliders:** in the Scan window and in Settings > Online Data,
+  each slider's label should be there once, with its value box beside it.
 - [ ] **Settings sheets:** Change… under Save folder and Reset Settings… should each
   open over the Settings window and close with Done.
 - [ ] **Hide the marks:** View > Decoder Marks should hide and show the Decode bar and
@@ -1692,6 +1723,9 @@ The Decode menu is right after the Listen menu.
   145.050 MHz: the list should show it beside 144.390. In Decode > Where Decoders Look,
   set APRS to Standard frequencies: 145.050 and its violet mark should go, and stay away
   when Listen moves.
+- [ ] **APRS, no waiting:** with Live FT8, FT4, CW, PSK31 and SSTV on as well, watch
+  144.390 MHz in the waterfall. A packet should be listed 1 to 3 seconds after its
+  burst appears, and each one only once.
 - [ ] **APRS, voice:** put the Listen frequency on an FM voice repeater in the 2 m
   band with Live APRS on, for a few minutes. No packet should appear.
 - [ ] **APRS in a box:** box one packet burst, about 1 second, and use Decode > Decode
@@ -1699,7 +1733,7 @@ The Decode menu is right after the Listen menu.
 - [ ] **A recording after Tuner 2:** in dual tuner mode show Tuner 2, then open a
   recording. It should draw, sound and decode at once. Open the receiver again:
   Tuner 2 should still be the one shown.
-- [ ] **SSTV (not tried on the air yet, 2026-12-31):** Listen on 14.230 MHz, mode USB, filter 2.7 kHz or wider.
+- [ ] **SSTV (part of a picture read on the air 2027-01-01, a whole one not yet):** Listen on 14.230 MHz, mode USB, filter 2.7 kHz or wider.
   Turn on Decode > Live SSTV Pictures. Open the Decoders window on the
   Pictures tab. When you hear the fast ticking warble of a picture, it should grow
   line by line, with its mode under it. Afternoons and weekends are busiest.
@@ -1707,7 +1741,10 @@ The Decode menu is right after the Listen menu.
   tabs, from Messages to Outside Decoder, should stay in view. The Pictures tab's
   status lines should be about SSTV only.
 - [ ] **SSTV while tuning:** during a picture, move the Listen frequency a few
-  kilohertz away and back. The picture should go on to its end.
+  kilohertz away and back, also with a picture that is not on a standard frequency. The picture should go on to its end.
+- [ ] **SSTV, standard frequencies:** tune near 14.230 MHz, turn on Live SSTV Pictures
+  and put Listen 5 kHz or more away. A picture sent on 14.230 MHz should still appear,
+  and go on when Listen moves. The Pictures tab's status line says SSTV 14.230 MHz.
 - [ ] **SSTV, keep it:** press Save Picture… and open the PNG file. Press Copy and
   paste it in Notes. Remove takes only that picture away.
 - [ ] **SSTV in a box:** box a whole picture and use Decode > Decode Selection > SSTV
@@ -1716,6 +1753,16 @@ The Decode menu is right after the Listen menu.
   picture should appear.
 - [ ] **SSTV from the space station:** when ARISS announces pictures, tune near 145.800 MHz at
   2 MS/s during a pass, with Live SSTV Pictures on.
+- [ ] **SELCAL, live (read from a recording, not yet live):** tune to 8.9 MHz and turn on
+  Decode > Live SELCAL Aircraft Calls. The Decode bar should mark 8.815 to 8.965 MHz and
+  the panel's tab should say it is listening. Put Listen on 8.846 MHz, USB. After two pairs
+  of tones, a code such as AB-CD should be listed within about 4 s, with its time and the channel's
+  frequency. Voice should list nothing.
+- [ ] **SELCAL in a box:** box both pairs of tones and use Decode > Decode Selection >
+  SELCAL (Aircraft Calls). The code should show under the box.
+- [ ] **Band plan on HF:** with Expected Modes and Channels on, look at 8.8 to 9 MHz: "USB
+  voice, SELCAL" and the oceanic routes, such as Caribbean at 8.846 MHz. At 6 MHz it should say AM,
+  at 7.2 MHz LSB and at 14.2 MHz USB.
 - [ ] **FT8 while tuning:** with Live FT8 and one of the text decoders on, move the
   Listen frequency a few times. No FT8 message should be listed twice.
 - [ ] **D-STAR bands:** move the Listen frequency to 143 MHz. The window should say
@@ -1744,6 +1791,28 @@ The Decode menu is right after the Listen menu.
   recording and play it with Live ADS-B on: the same aircraft should show. Then
   try Decode Selection > ADS-B on a box: the Messages tab should list one line
   per aircraft.
+- [ ] **Weather balloons, simulated:** take the recording `TEST_weather_balloons_403000kHz` (100 s, made on a
+  computer) and choose that file in Decode > Decode Recording…. The Balloons tab should list three balloons: an RS41
+  on 402.955 MHz, serial T0000001, rising 5 m/s to 5,495 m, -9.5 °C, 48% humidity; a GRAW DFM-17 on
+  403.008 MHz, serial 27000001, falling 20 m/s to 6,024 m, -14.4 °C; and a weak RS41 on 403.050 MHz, serial
+  T0000002, rising to 20,495 m. The steady line at 402.985 MHz should not be listed. Clear the list, turn on
+  Live Weather Balloons and play the recording: the same three should build up, the RS41
+  temperature and humidity within a minute.
+- [ ] **Weather balloons, real:** US stations release them up to an hour before 00:00 and
+  12:00 UTC, and they can be heard for about two hours. Use an antenna for
+  400 MHz with a clear view of the sky. Choose Decode > Live Weather Balloons: the Decoders
+  window should open on the Balloons tab. Press Tune to 400-406 MHz and set 6 MS/s or more
+  to see the whole band (at 2 MS/s, try 401, 403 and 405 MHz in turn). The
+  status line should name the part of the band being watched. Within
+  a few seconds of a balloon's signal showing as a narrow line on the waterfall, a row should appear with
+  its serial number, position and height; the height should rise about 5 m
+  each second. An RS41's temperature and humidity say "waiting" for up to a minute.
+  Compare the position with a balloon tracking site.
+- [ ] **Weather balloon in a box:** draw a box of a few seconds around such a signal and choose Decode >
+  Decode Selection > Weather Balloon (Radiosonde): the Messages tab should get one line for the
+  balloon. On a box elsewhere it should say that none was found.
+- [ ] **Weather balloons, away from the band:** tune to 100 MHz with the decoder on: an orange
+  line should say where to tune.
 - [ ] **Outside decoder:** install DSD-neo from its GitHub page. Put the
   Listen frequency on an unencrypted digital voice signal (your own D-STAR
   radio, or a P25 or DMR channel) and choose Decode > Send Channel to Another
@@ -1752,14 +1821,18 @@ The Decode menu is right after the Listen menu.
   connected", and DSD-neo should list the call and play the voice. Then move
   the Listen frequency to 880 MHz or another blocked band: the tab should say
   "Not sent" and why.
-- [ ] **HD Radio, install:** choose Decode > Live HD Radio. The Decoders
-  window should open on the HD Radio tab and say nrsc5 is not installed.
-  Press Install nrsc5…: a sheet shows the lines first. Press Install: a
-  Terminal window runs them and asks whether to trust the recipe. When it ends
-  the tab should show where nrsc5 is by itself. (With nrsc5 already installed,
-  `brew uninstall nrsc5` first.) Without Homebrew the button is dimmed and the
-  tab says why.
-  Installing takes the version named in the recipe, `5c0de4d`.
+- [ ] **Add-in decoders:** Settings > Decoders should list HD Radio and Digital voice,
+  each with whether its program is there. Without nrsc5, the Decode menu, Add Decoder
+  and the Listen section should also say HD Radio needs an add-in.
+- [ ] **HD Radio, install:** press Set Up… there, in the Listen section, or in the
+  Decoders window's HD Radio tab: the same dialog opens. Open "Show what it runs",
+  then press Install nrsc5: a Terminal window runs the lines and asks whether to
+  trust the recipe. When it ends the dialog should show where nrsc5 is by itself.
+  (With nrsc5 already installed, `brew uninstall nrsc5` first.) Without Homebrew the
+  button is dimmed and step 1 says why. It takes the version named in the recipe, `5c0de4d`.
+- [ ] **Digital voice, connect:** press How to Connect…, then Start Sending with a
+  receiver running. Copy the Command should turn on, and the line at the top should
+  change when DSD-neo connects. Closing the dialog should not stop the sending.
 - [ ] **HD Radio, station:** tune the receiver near a strong FM station that
   has HD Radio, at 2 MS/s, with the MW and FM broadcast notch off, and
   put the Listen frequency on it. Within about 5 seconds the tab should say

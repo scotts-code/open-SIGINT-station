@@ -8,7 +8,7 @@ import SIGINTSources
 
 /// One source's recent samples and its recording: a sample ring per tuner,
 /// fed from the source's block stream, and the recorder that writes one
-/// tuner to disk. Blocks arrive on the processing thread; the screen and the
+/// tuner to disk. Blocks arrive on the intake thread; the screen and the
 /// analyses read slices from any thread.
 ///
 /// Every tuner's samples are kept, whichever one is on screen (the RSPduo's
@@ -56,6 +56,8 @@ public final class SourceEngine: @unchecked Sendable {
     private var storageNow: SampleStorage
     private var rings: [Int: SampleRing] = [:]
     private var ringRates: [Int: Double] = [:]
+    /// Rings of a new length, being filled while the old ones go on.
+    private var resizes: [Int: SampleRing.Resize] = [:]
     private var recorder: RecordingQueue?
     /// Ended by a new rate or a private band, and still being written.
     private var closing: RecordingQueue?
@@ -97,8 +99,9 @@ public final class SourceEngine: @unchecked Sendable {
         lock.withLock { storageNow = newStorage }
     }
 
-    /// A new buffer length; rings take it on their next block, keeping as
-    /// many of the newest samples as fit.
+    /// A new buffer length. Rings keep as many of the newest samples as fit;
+    /// a long one changes once its samples are copied, a moment later, and
+    /// takes every block meanwhile.
     public func setRollingDuration(_ newSeconds: Double) {
         lock.withLock { seconds = newSeconds }
     }
@@ -108,7 +111,7 @@ public final class SourceEngine: @unchecked Sendable {
         lock.withLock { rings[channel] }
     }
 
-    // MARK: Writing (processing thread)
+    // MARK: Writing (intake thread)
 
     /// Held while a block of a stream is taken, so none of an earlier
     /// stream comes in after `beginStream` returns. Taken before the others.
@@ -148,20 +151,17 @@ public final class SourceEngine: @unchecked Sendable {
             return (ring, ringRates[block.channel] == rate && ring?.storage == storageNow, storageNow)
         }
         let ring: SampleRing
-        if let existing, sameRate, existing.capacity == wanted {
-            ring = existing
+        if let existing, sameRate {
+            ring = fitted(existing, channel: block.channel, capacity: wanted)
         } else {
-            // A new length keeps what fits (a stored-format copy, no
-            // conversion); a new sample rate is a different capture and
-            // starts again. Either way the copy or allocation happens
-            // outside the lock, so the screen and status reads never wait
-            // for it: this is the only writer, so nothing appends meanwhile.
-            ring = existing.map { sameRate ? $0.resized(capacity: wanted) : SampleRing(storage: storage, capacity: wanted) }
-                ?? SampleRing(storage: storage, capacity: wanted)
+            // A new sample rate is a different capture and starts again.
+            ring = SampleRing(storage: storage, capacity: wanted)
             lock.withLock {
+                resizes.removeValue(forKey: block.channel)?.cancel()
                 rings[block.channel] = ring
                 ringRates[block.channel] = rate
             }
+            existing.map(Self.letGoLater)
         }
         defer { announceSamples() }
         // The ring append and the recorder share their own lock, so a
@@ -186,6 +186,44 @@ public final class SourceEngine: @unchecked Sendable {
                 if let problem { recorderProblem = problem }
             }
         }
+    }
+
+    /// The ring to write to: one with room for `capacity` samples as soon as
+    /// it has the old one's, and the old one until then. Copying a few
+    /// seconds of samples takes longer than the next blocks take to come.
+    private func fitted(_ ring: SampleRing, channel: Int, capacity: Int) -> SampleRing {
+        var resize = lock.withLock { resizes[channel] }
+        if let known = resize, known.old !== ring || known.new.capacity != capacity {
+            known.cancel()
+            resize = nil
+            lock.withLock { resizes[channel] = nil }
+        }
+        if ring.capacity == capacity { return ring }
+        let current: SampleRing.Resize
+        if let resize { current = resize } else {
+            current = SampleRing.Resize(ring, capacity: capacity)
+            lock.withLock { resizes[channel] = current }
+            if min(ring.indexRange.count, capacity) > Self.catchUpLimit {
+                DispatchQueue.global(qos: .userInitiated).async { current.copy(until: Self.catchUpLimit) }
+            } else {
+                // So little that it is done before the next block.
+                current.copy(until: Self.catchUpLimit)
+            }
+        }
+        guard current.isReady else { return ring }
+        let new = current.finish()
+        lock.withLock {
+            resizes[channel] = nil
+            rings[channel] = new
+        }
+        Self.letGoLater(ring)
+        return new
+    }
+
+    /// Giving back gigabytes takes the system a while, so the last hold on
+    /// an old ring is not let go by the thread that takes the samples.
+    private static func letGoLater(_ ring: SampleRing) {
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1) { withExtendedLifetime(ring) {} }
     }
 
     // MARK: Following (threads of their own)
@@ -220,6 +258,23 @@ public final class SourceEngine: @unchecked Sendable {
     public func sampleRange(channel: Int) -> Range<Int>? {
         guard let range = ring(channel: channel)?.indexRange, !range.isEmpty else { return nil }
         return range
+    }
+
+    /// What a tuner is on now.
+    public struct Tuning: Equatable, Sendable {
+        /// Sample indices buffered, as in `sampleRange`.
+        public var range: Range<Int>
+        public var centerFrequency: Double
+        public var sampleRate: Double
+    }
+
+    /// The tuning and rate of a tuner's newest sample, and the samples held.
+    public func tuning(channel: Int) -> Tuning? {
+        guard let ring = ring(channel: channel) else { return nil }
+        let range = ring.indexRange
+        guard !range.isEmpty, let segment = ring.segment(at: range.upperBound - 1), let center = segment.centerFrequency,
+              segment.sampleRate > 0 else { return nil }
+        return Tuning(range: range, centerFrequency: center, sampleRate: segment.sampleRate)
     }
 
     /// The time anchor that best ties a sample to clock time: the newest at
@@ -271,27 +326,29 @@ public final class SourceEngine: @unchecked Sendable {
             ?? now.addingTimeInterval(-Double(back) / rate)
         let fresh = try IQRecorder(baseURL: baseURL, context: context, channel: channel, startDate: startDate)
         while true {
-            let current = self.ring(channel: channel)
-            let (done, target) = try writeLock.withLock { () -> (Bool, Int) in
+            let (done, target, current) = try writeLock.withLock { () -> (Bool, Int, SampleRing?) in
+                // Asked for in here: a block goes into the newest ring under
+                // the same lock, so none is missed when the ring is replaced.
+                let current = self.ring(channel: channel)
                 // The ring may have been replaced (a new rate or length):
                 // carry on from whatever ring is current.
                 guard recordingGeneration == generation else {
                     // Stopped (or restarted) while the buffer was written.
                     _ = try fresh.finish()
-                    return (true, position)
+                    return (true, position, nil)
                 }
                 guard let current, ringRate(channel: channel) == rate else {
                     recorder = queue(fresh)
-                    return (true, position)
+                    return (true, position, nil)
                 }
                 let end = current.indexRange.upperBound
                 if end - position < Self.catchUpLimit {
                     // Little left: finish under the lock so nothing is missed.
                     try Self.write(current, channel: channel, from: position, to: end, into: fresh)
                     recorder = queue(fresh)
-                    return (true, end)
+                    return (true, end, nil)
                 }
-                return (false, end)
+                return (false, end, current)
             }
             if done { return }
             guard let current else { return }
@@ -429,6 +486,8 @@ public final class SourceEngine: @unchecked Sendable {
         }
         lock.withLock {
             recordedSeconds = 0
+            for resize in resizes.values { resize.cancel() }
+            resizes.removeAll()
             rings.removeAll()
             ringRates.removeAll()
             expected.removeAll()

@@ -20,7 +20,7 @@ time:
 * a decoder that names its own bands (`allowedBands`) runs only inside
   them. D-STAR runs in the US amateur bands, and in the MARS and CAP bands
   when that switch is on; APRS only in the US amateur bands; HD Radio only in the FM broadcast band; ADS-B only
-  at 1089-1091 MHz.
+  at 1089-1091 MHz; weather balloons only at 400-406 MHz.
 
 This is enforced in code, not by convention: `decode` takes a
 `DecodeClearance`, and only the registry can create one. A blocked signal
@@ -398,6 +398,28 @@ after a picture are not read. The MIT-licensed
 program [pySSTV](https://github.com/dnet/pySSTV) made test pictures to check it
 against; it is not part of the app.
 
+## SELCAL
+
+`SELCALDecoder` reads selective calls: two pairs of steady tones that a ground
+station sends to ring one aircraft, so that its crew need not listen all the time. It shows
+the four-letter code that was called, such as AB-CD, with its time and frequency. The
+code names an aircraft only in a registry that the app does not have.
+
+It is written for this project from the published tone table (ICAO Annex 10, Volume III),
+with the 16 tones that were added in 2022.
+
+1. **Find carriers.** A call is sent with its carrier, even on upper sideband. Every
+   line in the band with two tones above it is looked at closely, so a whole route
+   band is searched at once, and the receiver need not be tuned exactly.
+2. **Read the tones** above that carrier. Two must stand out with nothing else near
+   them, which rules out voice and music.
+3. **Check the timing.** Each pair must last about 1 s, with a gap of about 0.2 s, and
+   all four tones must differ.
+
+On synthetic calls it reads nearly all down to -16 dB SNR (2500 Hz, for each tone). It found no
+call in 6 hours of noise, nor in synthetic voice, music and steady lines. Known limits:
+a call without a carrier is not read, and two calls at once on one channel are not told apart.
+
 ## D-STAR
 
 `DStarDecoder` is written from the published standard ("Technical
@@ -545,6 +567,83 @@ Not yet handled:
   aircraft: both need the station's location, which the app does not ask for;
 * a map.
 
+## Weather balloons (radiosondes)
+
+A weather balloon carries a radiosonde: a small transmitter that reports its
+position and the air around it, in the clear, between 400 and 406 MHz.
+`RadiosondeDecoder` reads the two kinds the US National Weather Service
+flies ([its list of stations](https://www.weather.gov/media/upperair/Documents/Upper%20Air%20Sites%20Ground%20Equipment%20and%20Radiosonde%20Types.pdf)),
+which are common in the rest of the world too:
+
+| | Vaisala RS41 | GRAW DFM-09 and DFM-17 |
+| --- | --- | --- |
+| Signal | two tones, 2.4 kHz either side, 4,800 bits/s | two tones, 1,250 bits/s, each bit sent as two halves |
+| Sent | one frame a second, 0.6 s long | without a pause, a frame every 0.224 s |
+| Errors | Reed-Solomon code and check sums | Hamming code only |
+| Shown | position, height, climb, speed, direction, temperature, humidity, battery, and pressure from an RS41-SGP | position, height, climb, speed, direction and temperature |
+
+US stations [release balloons twice a day](https://www.weather.gov/upperair/factsheet),
+up to an hour before 00:00 and 12:00 UTC, and more often in severe weather. A flight takes about two
+hours. Each station uses a frequency of its own, so the live decoder
+searches all of the band that the capture holds.
+
+It is our own code. The layout of the frames comes from
+[bazjo's description of the RS41](https://github.com/bazjo/RS41_Decoding) and
+from two openly licensed receivers,
+[sondedump](https://github.com/dbdexter-dev/sondedump) (MIT) and
+[ra-firmware](https://github.com/einergehtnochrein/ra-firmware) (BSD),
+which agree with each other except where noted below.
+
+The receiver (`SondeReceiver`, `dsp_fsk.cpp`):
+
+1. looks for signals about 9 kHz wide that stand out from the noise, and passes over steady tones;
+2. cuts 12 kHz around each, and searches it for the bits that start a frame of either
+   kind, with the tones either way around;
+3. measures the middle, the distance of the tones and the clock from those bits, then reads each bit
+   together with the two on either side, by the phase of the signal. If that gives no
+   valid frame, it goes by the frequency alone;
+4. repairs the frame, and drops every part that fails its check. A DFM has
+   no check sum, so a block is used only if each of its words is clear.
+
+On simulated signals it reads nearly every RS41 frame at a signal-to-noise
+ratio of 5 dB in 10 kHz and about 8 in 10 at 4 dB, and about 7 in 10 DFM frames at 1 dB.
+
+`SondeTracker` puts the frames together. Some things take time or are limited:
+
+* **RS41 temperature and humidity.** The sonde sends its calibration in 51 pieces, one a
+  second, over and over. Temperature needs 5 of them in a row, humidity 23,
+  so the values can take up to 51 seconds to appear, longer when frames are lost.
+  Humidity is brought from the heated sensor's temperature to the air's
+  with Hyland and Wexler's formula.
+* **DFM temperature and humidity.** The DFM-17 uses another thermistor and another
+  resistor beside it than the older kinds. The app takes both from
+  [dfm17-temperature](https://github.com/h3lix1/dfm17-temperature) (CC0), which was checked
+  against the US weather service's own soundings, and from the thermistor's data
+  sheet. A DFM-09 can send its serial number the way a DFM-17 does: it would
+  then be listed as a DFM-17 and read about 10 degrees off. How
+  humidity is sent is not described in any source we can use, so it is not shown.
+* **DFM serial number.** It comes in two halves without a check, so it shows after the
+  first two and is put right if later ones differ.
+* **Height** is by GPS. A DFM gives it above sea level, an RS41 above the
+  WGS 84 ellipsoid, which lies up to 100 m from sea level; the difference is not
+  corrected.
+
+The military RS41-SGM encrypts its data. It is listed with its serial number
+and the word "encrypted", and nothing more is tried.
+
+Checks: 41 of 41 frames of a published recording of an RS41-SGM came out
+exactly as published with it, and two published RS41 frames passed every check.
+The sensor formulas were worked out a second time in another language, with
+the same result, and with the calibration of two real RS41 the humidity came
+within 0.3 percentage points of the reference at 8 points between 2 and 32 km.
+Real recordings of both kinds from
+[libsonde](https://github.com/SondeFox/libsonde)'s tests gave the serial numbers, positions and heights
+listed there, and the DFM-17's temperature within a degree. No balloon has been received with this app yet.
+
+Not yet handled: other makes (Meteomodem, Lockheed Martin, Meisei and others), the
+measurements of extra instruments such as ozone sondes, and a map. Nothing is sent to,
+or looked up on, the internet.
+
 ## In the app
 
 Live text shows in the **Decode** panel under the waterfall (see
@@ -557,12 +656,13 @@ to it.
 
 **Live decoding** (Decode > Live FT8 / Live FT4 / Live WSPR / Live Meshtastic /
 Live D-STAR / Live CW to Text / Live RTTY to Text /
-Live PSK31 to Text / Live MFSK16 to Text / Live APRS / Live SSTV Pictures / Live ADS-B Aircraft, all off by default) works while a receiver streams; turning
+Live PSK31 to Text / Live MFSK16 to Text / Live APRS / Live SSTV Pictures / Live SELCAL Aircraft Calls / Live ADS-B Aircraft /
+Live Weather Balloons, all off by default) works while a receiver streams; turning
 one on shows its tab in the Decode panel, which says what it is doing. What the panel
 lists and says is worked out in `DecodePanel.swift`, apart from its views; Add Decoder asks
 `DecoderPlan.make` where each decoder would read. Live
 Meshtastic, Live D-STAR, Live CW to Text, Live RTTY to Text, Live PSK31 to Text,
-Live MFSK16 to Text, Live APRS, Live SSTV Pictures and Live ADS-B also work on a recording being played, with the
+Live MFSK16 to Text, Live APRS, Live SSTV Pictures, Live SELCAL Aircraft Calls, Live ADS-B and Live Weather Balloons also work on a recording being played, with the
 recording's own times; a recording that loops is listed once. For every standard frequency
 inside the clean part of the capture (FT8 and FT4 dial + 100 to 3100 Hz, WSPR dial
 + 1390 to 1610 Hz; Meshtastic on the chosen presets' channels) the app cuts
@@ -587,6 +687,10 @@ sample rate makes a new plan; the bands in use are written to the event
 log. Moving the Listen frequency or filter a little does the same, but live
 Morse and RTTY then go on after the last character, on the same line.
 
+Live decoders run side by side, so a slow one holds up no other. At most half of the
+Mac's processor cores work on them at once. An APRS packet is listed as soon as its
+checksum shows that it is whole, usually within a second of its end.
+
 APRS is read on 144.390 MHz (North America) and 145.825 MHz (satellites and the
 space station) whenever the capture holds them, and on the Listen frequency above
 28 MHz unless **Where it looks** below says otherwise. Each packet is a line; the same packet again within 30 s, passed on by
@@ -594,11 +698,19 @@ a relay station, is not listed again.
 
 SSTV is looked for inside the Listen filter (an FM filter means FM, and at least
 2.6 kHz is searched on sideband; below 28 MHz a wide filter means the usual sideband,
-upper from 10 MHz up) and always on 145.800 MHz, the space station's
-picture frequency, when the capture holds it. Pictures go in the **Pictures** tab
+upper from 10 MHz up). It is also always looked for on the usual frequencies the capture
+holds, wherever Listen is: 3.845 and 7.171 MHz (lower sideband), 14.230, 21.340 and
+28.680 MHz (upper sideband) and 145.800 MHz (FM, the space station). On sideband a sender
+may be about 1 kHz off. With Listen on one of these, the picture goes on when Listen moves. Pictures go in the **Pictures** tab
 and grow line by line. A picture that has started goes on where it is, even when
 the Listen frequency moves. The newest 100 are kept in memory until you save
 them with Save Picture….
+
+SELCAL is looked for on every channel of the HF air route bands that the capture holds,
+wherever Listen is: 2.85 to 3.025, 3.4 to 3.5, 4.65 to 4.7, 5.45 to 5.68, 6.525 to 6.685, 8.815 to
+8.965, 10.005 to 10.1, 11.275 to 11.4, 13.26 to 13.36, 17.9 to 17.97 and 21.924 to 22 MHz.
+For one channel, such as a VHF one, let it look at the Listen frequency: that is the carrier,
+in USB and in AM. A call is listed 2 to 4 s after it ends.
 
 **Where it looks:** set it in Settings > Decoders. The top
 of the Messages tab names the live decoders and where each looks, in one line. Click its
@@ -608,7 +720,7 @@ kept when the app quits:
 
 | Looks in | What is searched |
 | --- | --- |
-| Standard frequencies | FT8, FT4 and WSPR: every standard frequency inside the capture, wherever Listen is. This is their usual choice. APRS can be kept to 144.390 and 145.825 MHz this way, and SSTV to 145.800 MHz |
+| Standard frequencies | FT8, FT4 and WSPR: every standard frequency inside the capture, wherever Listen is. This is their usual choice. APRS can be kept to 144.390 and 145.825 MHz this way, and SSTV to 3.845, 7.171, 14.230, 21.340, 28.680 and 145.800 MHz. For SELCAL these are the HF air route bands, its usual choice |
 | Standard frequencies and Listen | APRS and SSTV: theirs, and the Listen frequency. Their usual choice |
 | Listen filter, or Listen frequency | Only there, whether Listen is on or off. The usual choice of the others |
 | Analysis band | Only between the two yellow lines |
@@ -616,7 +728,7 @@ kept when the app quits:
 In a Listen filter or analysis band up to 6 kHz wide, FT8, FT4 and WSPR search all of
 it, so they also read signals off the standard frequencies; in a wider one they read
 the standard frequencies in it. The text decoders and SSTV on sideband search 3 kHz at
-most, D-STAR 25 kHz and a packet or FM channel 30 kHz: with a wider analysis
+most, D-STAR 25 kHz, a packet or FM channel 30 kHz and SELCAL 250 kHz: with a wider analysis
 band they wait, and the window says so. A filter or band too narrow for the
 signal is widened to what the decoder needs, around its middle. ADS-B and Meshtastic have frequencies of
 their own and no choice. The code is in `DecoderPlace.swift`.
@@ -636,10 +748,15 @@ ADS-B runs on 1090 MHz whenever the capture holds it. Its messages, up to
 thousands a minute, go in the **Aircraft** tab, one row per aircraft, and not
 in the message log. The list is kept in memory only, until you export it.
 
+Weather balloons are looked for in all of 400 to 406 MHz that the capture holds, and go in the
+**Balloons** tab, one row per balloon, for 4 hours after the last
+message. Each second the decoder reads the balloons it knows and tries up to three other
+signals, in turn.
+
 **Decode Selection**, and **Decode** in the box's tool bar, run one decoder on the box drawn with ⇧-drag, from
 its raw signal: the box's band and time. For Meshtastic the box's center
 is taken as the channel. For ADS-B only the box's time counts, and the log
-gets one line per aircraft. The result shows under the box's tool bar, stays with
+gets one line per aircraft; for weather balloons, one line per balloon. The result shows under the box's tool bar, stays with
 that box until you close it, and always says how it
 went: what was read, that nothing was found, that a D-STAR signal is there
 but cannot be read, or that the raw signal has left memory.
@@ -683,12 +800,14 @@ Picking AM to WFM ends it. `ListenMode` holds both kinds of mode.
 **Live HD Radio** (macOS) shows and plays the HD Radio programs of the FM
 station at the Listen frequency. The app has no HD Radio decoder in it: it
 runs [nrsc5](https://github.com/theori-io/nrsc5), which you install, as a
-separate program. It is off at every launch.
+separate program. Until nrsc5 is found, the menus, the Listen section and
+Settings say that HD Radio needs an add-in. It is off at every launch.
 
 * The app looks for nrsc5 in `/opt/homebrew/bin`, `/usr/local/bin`,
-  `/opt/local/bin` and the search path; Choose… in the HD Radio tab picks
-  another place. Install nrsc5… shows the lines that install it with
-  Homebrew, then runs them in a Terminal window (`HDRadioInstaller`), where
+  `/opt/local/bin` and the search path; Choose… in its setup dialog
+  (Settings > Decoders > Set Up…, `AddInDecoderViews.swift`) picks
+  another place. Install nrsc5 runs the lines that install it with
+  Homebrew, which the dialog shows, in a Terminal window (`HDRadioInstaller`), where
   the user answers Homebrew's question about trusting the recipe. The app
   only waits for the result. The lines can be pasted by hand too: a
   recipe in a local tap (Homebrew no longer installs from a file) that names

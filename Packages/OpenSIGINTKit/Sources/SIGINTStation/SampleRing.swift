@@ -3,6 +3,7 @@
 
 import Foundation
 import SIGINTCore
+import SIGINTSources
 
 /// How a sample ring holds samples. Each device is stored in its own
 /// format, so an 8-bit HackRF takes half the memory of 16-bit storage.
@@ -288,42 +289,96 @@ public final class SampleRing: @unchecked Sendable {
         }
     }
 
-    /// A ring of another size holding as many of the newest samples as fit,
-    /// with their tags and tunings, copied in the stored format (no
-    /// conversion). The writer must not append while this runs.
-    public func resized(capacity newCapacity: Int) -> SampleRing {
-        let copy = SampleRing(storage: storage, capacity: newCapacity)
-        // Only the bookkeeping is read under the lock: the samples are
-        // copied outside it, so readers are not held up by a copy of up to
-        // gigabytes. That is safe because only the writer changes samples,
-        // and it is the one calling this.
-        let held = lock.withLock { () -> (start: Int, end: Int, dropped: Int, run: Int, tags: [StreamTag], segments: [Segment])? in
-            guard started else { return nil }
-            let lower = max(start, end - newCapacity)
-            return (lower, end, droppedTotal, run, Self.kept(tagList, from: lower), segmentList)
+    /// A ring of another size being filled with the newest samples of a ring
+    /// that is still written to, with their tags and tunings. The samples
+    /// are copied in the stored format (no conversion), a chunk at a time and
+    /// on any thread, so a buffer of gigabytes changes its length while
+    /// samples keep coming in. The writer makes the change at the end, when
+    /// little is left to copy.
+    final class Resize: @unchecked Sendable {
+        let old: SampleRing
+        let new: SampleRing
+        /// The run being copied; 0 before the first step.
+        private var run = 0
+        /// The oldest sample from which everything is copied without a hole.
+        private var first = 0
+        /// The next sample to copy.
+        private var next = 0
+        private let lock = NSLock()
+        private var copied = false
+        private var cancelled = false
+
+        init(_ old: SampleRing, capacity: Int) {
+            self.old = old
+            new = SampleRing(storage: old.storage, capacity: capacity)
         }
-        guard let held else { return copy }
-        let width = storage.bytesPerSample
-        var index = held.start
-        while index < held.end {
-            let fromSlot = index % capacity
-            let toSlot = index % newCapacity
-            let run = min(held.end - index, capacity - fromSlot, newCapacity - toSlot)
-            (copy.buffer + toSlot * width).copyMemory(from: buffer + fromSlot * width, byteCount: run * width)
-            index += run
+
+        /// The writer may call `finish`.
+        var isReady: Bool { lock.withLock { copied } }
+
+        /// Ends the copying at the next chunk: another length is wanted.
+        func cancel() { lock.withLock { cancelled = true } }
+
+        /// Copies until at most `limit` samples are left. Not while
+        /// `finish` runs.
+        func copy(until limit: Int) {
+            while !lock.withLock({ cancelled }) {
+                if step() <= limit {
+                    lock.withLock { copied = true }
+                    return
+                }
+                // Lets the writer and the readers have the ring's lock.
+                Thread.sleep(forTimeInterval: 0.0001)
+            }
         }
-        copy.lock.withLock {
-            copy.started = true
-            copy.start = held.start
-            copy.end = held.end
-            copy.droppedTotal = held.dropped
-            // The same samples under the same numbers: a follower carries on.
-            copy.run = held.run
-            copy.tagList = held.tags
-            copy.segmentList = held.segments
-            copy.prune()
+
+        /// Copies what is left, and returns the new ring. Only the writer
+        /// calls this, so nothing is added meanwhile.
+        func finish() -> SampleRing {
+            while step() > 0 {}
+            old.lock.withLock {
+                guard old.started else { return }
+                let from = max(first, old.end - new.capacity)
+                new.lock.withLock {
+                    new.started = true
+                    new.start = from
+                    new.end = old.end
+                    new.droppedTotal = old.droppedTotal
+                    // The same samples under the same numbers: a follower
+                    // carries on.
+                    new.run = old.run
+                    new.tagList = SampleRing.kept(old.tagList, from: from)
+                    new.segmentList = old.segmentList
+                    new.prune()
+                }
+            }
+            return new
         }
-        return copy
+
+        /// Copies one chunk; returns how many samples are left.
+        private func step() -> Int {
+            old.lock.withLock {
+                guard old.started else { return 0 }
+                let oldest = max(old.start, old.end - new.capacity)
+                // The ring started over, or its writer overtook the copy:
+                // on from the oldest sample there is.
+                if run != old.run || next < oldest {
+                    run = old.run
+                    first = oldest
+                    next = oldest
+                }
+                let width = old.storage.bytesPerSample
+                let stop = min(old.end, next + SampleRing.chunkLimit)
+                while next < stop {
+                    let from = next % old.capacity
+                    let to = next % new.capacity
+                    let count = min(stop - next, old.capacity - from, new.capacity - to)
+                    (new.buffer + to * width).copyMemory(from: old.buffer + from * width, byteCount: count * width)
+                    next += count
+                }
+                return old.end - next
+            }
+        }
     }
 
     /// A ring of its own holding a range of these samples, with their
@@ -404,6 +459,67 @@ public final class SampleRing: @unchecked Sendable {
             copy.segmentList = tunings
         }
         return copy
+    }
+
+    /// A ring over part of a recording, read from its file without playing
+    /// it; for reading only. `range` is in the stream's sample indices,
+    /// which go on counting when the recording starts over. With `directory`
+    /// it goes to a temporary file, as in `copy`. Nil when there is nothing.
+    public static func read(_ recording: SigMFRecording, _ range: Range<Int>, storage: SampleStorage,
+                            inFileAt directory: URL? = nil) throws -> SampleRing? {
+        let length = recording.sampleCount, count = range.count, width = storage.bytesPerSample
+        guard count > 0, length > 0, range.lowerBound >= 0 else { return nil }
+        let reader = try SigMFSampleReader(recording: recording)
+        let file = try directory.map { try UnnamedFile(directory: $0, bytes: count * width) }
+        let memory = file == nil ? SampleRing(storage: storage, capacity: count) : nil
+        let most = 1 << 18
+        let scratch = UnsafeMutableRawPointer.allocate(byteCount: most * width, alignment: 16)
+        defer { scratch.deallocate() }
+        var tags: [StreamTag] = [], segments: [Segment] = []
+        var index = range.lowerBound
+        while index < range.upperBound {
+            try Task.checkCancellation()
+            let place = index % length
+            // One piece of the file, one piece of the ring, one tuning.
+            var wanted = min(range.upperBound - index, length - place, count - index % count, most)
+            let center = recording.metadata.centerFrequency(atSample: place)
+            for capture in recording.metadata.captures {
+                let start = Int(capture["core:sample_start"]?.intValue ?? 0)
+                if start > place { wanted = min(wanted, start - place) }
+            }
+            let samples = try SampleConverter.complexFloats(from: reader.readRaw(at: place, count: wanted), datatype: recording.datatype)
+            // A file that has been cut short since it was opened.
+            guard samples.count == 2 * wanted else { return nil }
+            samples.withUnsafeBufferPointer { source in
+                if let base = source.baseAddress { store(base, count: wanted, into: scratch, slot: 0, storage: storage) }
+            }
+            let offset = index % count * width
+            if let file {
+                try file.write(scratch, bytes: wanted * width, at: offset)
+            } else if let memory {
+                (memory.buffer + offset).copyMemory(from: scratch, byteCount: wanted * width)
+            }
+            if index == range.lowerBound || place == 0 {
+                if place == 0 { tags.append(StreamTag(sampleIndex: index, .streamStart)) }
+                if let anchor = FileSource.recordingAnchor(startDate: recording.metadata.startDate, sampleRate: recording.sampleRate, offset: index - place) {
+                    tags.append(StreamTag(sampleIndex: index, .time(anchor)))
+                }
+            }
+            if segments.last.map({ $0.centerFrequency != center }) ?? true {
+                segments.append(Segment(startIndex: index, centerFrequency: center, sampleRate: recording.sampleRate))
+            }
+            index += wanted
+        }
+        guard let ring = try memory ?? file.map({ SampleRing(storage: storage, capacity: count, mapped: try $0.map()) }) else { return nil }
+        ring.lock.withLock {
+            ring.started = true
+            ring.run = nextRun()
+            ring.start = range.lowerBound
+            ring.end = range.upperBound
+            ring.tagList = tags
+            ring.segmentList = segments
+        }
+        return ring
     }
 
     /// The newest time anchor at or before a sample, from the tags held.

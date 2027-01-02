@@ -599,6 +599,10 @@ final class SelfTestTests: XCTestCase {
         let limits = SelfTestLimits()
         let good = Reading(linesWanted: 30, waterfall: 29, zoomWaterfall: 30, zoomSpectrum: 30, longestPause: 0.05, dropped: 0)
         XCTAssertEqual(good.result(limits: limits).outcome, .passed)
+        var counted = good
+        counted.zoomLines = 31
+        XCTAssertTrue(counted.result(limits: limits).details.contains(
+            "Listen Zoom: waterfall 30 and spectrum 30 updates a second, from 31 lines a second"))
         for change in [{ $0.waterfall = 0 }, { $0.zoomSpectrum = 0 }, { $0.zoomWaterfall = 1 }, { $0.longestPause = 0.6 },
                        { $0.dropped = 10 }] as [(inout Reading) -> Void] {
             var bad = good
@@ -779,53 +783,30 @@ private final class BrokenReceiver: ReceiverSource, @unchecked Sendable {
         lock.withLock { shown = settings }
     }
 
-    func makeBlockStream() -> AsyncStream<IQBlock> {
-        let blocks = inner.makeBlockStream()
-        if kind == .losesSamples {
+    func makeBlockStream() -> AsyncStream<IQBlock> { blockStream() }
+
+    func deliver(to outlet: any BlockOutlet) {
+        switch kind {
+        case .losesSamples:
             // Gaps of 0.12 s, longer than a measurement: some fall wholly
             // inside one.
-            let (stream, put) = AsyncStream<IQBlock>.makeStream()
-            let task = Task.detached {
-                var number = 0
-                for await block in blocks {
-                    number += 1
-                    if number % 20 >= 6 { put.yield(block) }
-                }
-                put.finish()
-            }
-            put.onTermination = { _ in task.cancel() }
-            return stream
-        }
-        if kind == .missesOneTuning {
-            let (stream, put) = AsyncStream<IQBlock>.makeStream()
-            let task = Task.detached {
-                for await var block in blocks {
-                    // The receiver does not know that it missed.
-                    if block.centerFrequency == Self.missedCenterHz - Self.missHz { block.centerFrequency = Self.missedCenterHz }
-                    put.yield(block)
-                }
-                put.finish()
-            }
-            put.onTermination = { _ in task.cancel() }
-            return stream
-        }
-        guard kind == .lagsBehind else { return blocks }
-        let (waiting, put) = AsyncStream<(IQBlock, ContinuousClock.Instant)>.makeStream()
-        Task.detached {
-            for await block in blocks { put.yield((block, .now + .milliseconds(200))) }
-            put.finish()
-        }
-        return AsyncStream { continuation in
-            let task = Task.detached {
-                for await (block, due) in waiting {
-                    try? await Task.sleep(until: due, clock: .continuous)
-                    continuation.yield(block)
-                }
-                continuation.finish()
-            }
-            continuation.onTermination = { _ in task.cancel() }
+            var number = 0
+            inner.deliver(to: ChangingOutlet(outlet) { block in
+                number += 1
+                return number % 20 >= 6 ? block : nil
+            })
+        case .missesOneTuning:
+            inner.deliver(to: ChangingOutlet(outlet) { block in
+                // The receiver does not know that it missed.
+                var block = block
+                if block.centerFrequency == Self.missedCenterHz - Self.missHz { block.centerFrequency = Self.missedCenterHz }
+                return block
+            })
+        case .lagsBehind: inner.deliver(to: LateOutlet(outlet, seconds: 0.2))
+        default: inner.deliver(to: outlet)
         }
     }
+
     func stop() { inner.stop() }
     func close() { inner.close() }
 }

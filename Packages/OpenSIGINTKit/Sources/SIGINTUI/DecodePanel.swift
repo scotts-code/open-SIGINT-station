@@ -62,7 +62,8 @@ struct PanelDecoder: Identifiable {
 
     static var all: [PanelDecoder] {
         PlacedDecoder.all.map { PanelDecoder(id: $0.id, name: $0.name, isLive: $0.isLive) }
-            + [PanelDecoder(id: "mesh", name: "Meshtastic", isLive: \.meshLive), PanelDecoder(id: "adsb", name: "ADS-B", isLive: \.adsbLive)]
+            + [PanelDecoder(id: "mesh", name: "Meshtastic", isLive: \.meshLive), PanelDecoder(id: "adsb", name: "ADS-B", isLive: \.adsbLive),
+               PanelDecoder(id: "radiosonde", name: "Weather balloons", isLive: \.sondeLive)]
     }
 
     /// The decoder a message came from: "rtty-live" and "rtty" are both "rtty".
@@ -95,6 +96,7 @@ struct DecodePanelTab: Identifiable, Equatable {
     var windowTab: String? {
         switch id {
         case "adsb": return "aircraft"
+        case "radiosonde": return "balloons"
         case "sstv": return "pictures"
         case "hdradio": return "hdradio"
         case "mesh": return "mesh"
@@ -105,11 +107,13 @@ struct DecodePanelTab: Identifiable, Equatable {
     /// Where Listen Here goes: the frequency to tune for the band it reads,
     /// nil where that says nothing (several bands, or it is there already).
     var listenHz: Double? {
-        guard jobs.count == 1, let job = jobs.first, !job.followsListen, id != "adsb", id != "mesh" else { return nil }
+        guard jobs.count == 1, let job = jobs.first, !job.followsListen, !["adsb", "mesh", "radiosonde"].contains(id) else { return nil }
         // Sideband modes are tuned at the dial frequency, below the signals.
         switch id {
         case "ft8", "ft4": return job.lowerHz - DecoderFrequencies.ft8Audio.lowerBound
         case "wspr": return job.lowerHz - DecoderFrequencies.wsprAudio.lowerBound
+        // A whole route band has no one frequency to listen to.
+        case "selcal": return job.upperHz - job.lowerHz > 3_600 ? nil : job.lowerHz - DecoderFrequencies.selcalReach.lowerBound
         default: return (job.lowerHz + job.upperHz) / 2
         }
     }
@@ -118,7 +122,9 @@ struct DecodePanelTab: Identifiable, Equatable {
     var emptyText: String {
         switch id {
         case "sstv": return "No picture yet. Each one is listed here, and shown in the Decoders window."
+        case "selcal": return hasProblem ? "Nothing can be read here now." : "No call yet. Each aircraft code that is called is listed here."
         case "adsb": return "No aircraft heard in the last 5 minutes."
+        case "radiosonde": return "No balloon heard in the last 4 hours."
         case "hdradio": return "The station's programs are in the Decoders window."
         default: return hasProblem ? "Nothing can be read here now." : "Nothing read yet. Text appears when a \(name) signal is heard."
         }
@@ -235,6 +241,9 @@ extension DecoderController {
         if tab.id == "adsb" {
             return aircraft.map { DecodePanelLine(id: $0.id, time: $0.lastHeard, snrDB: $0.snrDB, text: $0.summary) }
         }
+        if tab.id == RadiosondeDecoder.id {
+            return balloons.map { DecodePanelLine(id: $0.id, time: $0.lastHeard, frequencyHz: $0.frequencyHz, snrDB: $0.snrDB, text: $0.summary) }
+        }
         return DecodePanelLine.lines(entries, key: tab.id)
     }
 }
@@ -278,6 +287,18 @@ struct DecodePanelLine: Identifiable, Equatable {
         return lines
     }
 
+    /// The lines in the order the app shows them. The heading of a stretch of
+    /// running text goes over its newest line, and says when it started.
+    static func newestFirst(_ lines: [DecodePanelLine]) -> [DecodePanelLine] {
+        var out = lines, heading: String?
+        for i in lines.indices {
+            if let starts = lines[i].heading { heading = "From " + starts }
+            let isLast = i + 1 == lines.count || lines[i + 1].heading != nil
+            out[i].heading = isLast ? heading : nil
+        }
+        return out.reversed()
+    }
+
     static func message(_ entry: DecodeLogEntry) -> DecodePanelLine {
         DecodePanelLine(id: String(entry.id), time: entry.time, frequencyHz: entry.frequencyHz, snrDB: entry.snrDB, text: entry.text, fields: entry.fields)
     }
@@ -285,11 +306,11 @@ struct DecodePanelLine: Identifiable, Equatable {
     /// "03:15:45  7.0752 MHz  12 dB", before a message; empty for running text.
     var prefix: String {
         guard let time else { return "" }
-        return [DecodeClock.shared.utcText(time), frequencyHz.map(FrequencyLabel.mhz), snrDB.map { String(format: "%.0f dB", $0) }]
+        return [DecodeClock.shared.utcText(time), frequencyHz.map(FrequencyLabel.column), snrDB.map { String(format: "%.0f dB", $0) }]
             .compactMap { $0 }.joined(separator: "  ")
     }
 
-    /// The lines as text to paste elsewhere.
+    /// The lines as text to paste elsewhere, to be read from the top: oldest first.
     static func text(_ lines: [DecodePanelLine]) -> String {
         lines.flatMap { line -> [String] in
             [line.heading, line.time == nil ? line.text : line.prefix + "  " + line.text].compactMap { $0 }

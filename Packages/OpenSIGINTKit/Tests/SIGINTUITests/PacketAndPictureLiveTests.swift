@@ -74,6 +74,130 @@ final class PacketAndPictureLiveTests: XCTestCase {
         XCTAssertEqual(controller.entries.map(\.text), expected)
     }
 
+    /// Strong or weak, a packet is listed within a second of its end, and once.
+    func testPacketIsListedAtOnce() async throws {
+        let rate = 48_000.0, center = 144.395e6, seconds = 0.5
+        var settings = DecoderSettings()
+        settings.aprsLive = true
+        for level in [0.5, 0.032] {
+            var iq = noise(12, rate: rate)
+            for (i, at) in [4.0, 6.6, 9.3].enumerated() {
+                let frame = AX25Frame(destination: AX25Address(callsign: "APZ001"), source: AX25Address(callsign: "N0CALL"), path: [], information: Array(">number \(i)".utf8))
+                APRSModulator.add(frame, to: &iq, sampleRate: rate, offsetHz: 144.39e6 - center, startTime: at) { _ in level }
+            }
+            let pipeline = pipeline(plan(settings, center: center, rate: rate, listen: nil), center: center, rate: rate)
+            var heard: [String] = []
+            for start in stride(from: 0, to: 12, by: seconds) {
+                let from = Int(start * rate), to = Int((start + seconds) * rate)
+                for case let .decoded(_, list) in try XCTUnwrap(pipeline.ingest(Array(iq[(2 * from) ..< (2 * to)]), startIndex: from)) {
+                    for entry in list {
+                        let i = heard.count
+                        heard.append(entry.text)
+                        XCTAssertEqual(entry.fields["weak"] != nil, level < 0.1)
+                        XCTAssertLessThan(start + seconds - entry.time.timeIntervalSince1970 + 1_000, 1.8, "packet \(i), level \(level)")
+                    }
+                }
+            }
+            heard += pipeline.finish().flatMap { event -> [String] in
+                if case let .decoded(_, list) = event { return list.map(\.text) }
+                return []
+            }
+            XCTAssertEqual(heard, (0 ..< 3).map { "N0CALL: status: \"number \($0)\"" }, "level \(level)")
+        }
+    }
+
+    /// Holds its lane until it is let go.
+    private struct StuckDecoder: SignalDecoder {
+        let descriptor = DecoderDescriptor(id: RTTYDecoder.liveID, name: "Stuck", modes: ["rtty", "amateur"], minimumSampleRate: 1_000, summary: "")
+        let gate: DispatchSemaphore
+        func decode(_ input: DecoderInput, clearance: DecodeClearance) throws -> [DecodedMessage] {
+            gate.wait()
+            gate.signal()
+            return []
+        }
+    }
+
+    private actor Inbox {
+        var texts: [String] = []
+        func add(_ events: [DecoderPipelineEvent]) {
+            for case let .decoded(_, list) in events { texts += list.map(\.text) }
+        }
+    }
+
+    /// A decoder that takes forever holds up no other one.
+    func testSlowDecoderHoldsUpNoOther() async throws {
+        let rate = 96_000.0, center = 144.4e6
+        var iq = noise(12, rate: rate)
+        for (i, at) in [1.0, 9.0].enumerated() {
+            let frame = AX25Frame(destination: AX25Address(callsign: "APZ001"), source: AX25Address(callsign: "N0CALL"), path: [], information: Array(">number \(i)".utf8))
+            APRSModulator.add(frame, to: &iq, sampleRate: rate, offsetHz: -10_000, startTime: at) { _ in 0.5 }
+        }
+        let expected = (0 ..< 2).map { "N0CALL: status: \"number \($0)\"" }
+        var settings = DecoderSettings()
+        (settings.aprsLive, settings.rttyLive) = (true, true)
+        let gate = DispatchSemaphore(value: 0), inbox = Inbox()
+        let registry = DecoderRegistry(decoders: [APRSDecoder(), StuckDecoder(gate: gate)])
+        func step(_ engine: DecoderEngine, _ capture: SourceEngine, _ second: Int, _ deliver: DecoderEngine.Delivery?) async -> DecoderEngine.StepResult {
+            await engine.step(capture: capture, channel: 0, settings: settings, registry: registry, usableHalfWidth: rate / 2,
+                              listenHz: 144.41e6, listenFilter: 200 ... 2_900, now: 1e9 + Double(second), deliver: deliver)
+        }
+        func add(_ second: Int, to capture: SourceEngine) {
+            let from = second * Int(rate), to = from + Int(rate)
+            capture.ingest(IQBlock(samples: Array(iq[(2 * from) ..< (2 * to)]), sampleRate: rate, centerFrequency: center, startIndex: from))
+        }
+        let capture = SourceEngine(rollingSeconds: 30), engine = DecoderEngine(maximumBusy: 2)
+        for second in 0 ..< 12 {
+            add(second, to: capture)
+            // By rounds, not by the clock: a few more of them on a slow Mac.
+            for _ in 0 ..< 3 {
+                let result = await step(engine, capture, second + 1) { await inbox.add($0) }
+                if let plan = result.newPlan { XCTAssertEqual(Set(plan.jobs.map(\.decoderID)), [RTTYDecoder.liveID, APRSDecoder.id]) }
+            }
+        }
+        for _ in 0 ..< 3_000 where await inbox.texts.count < 2 {
+            _ = await step(engine, capture, 12) { await inbox.add($0) }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let texts = await inbox.texts
+        XCTAssertEqual(texts, expected)
+        gate.signal()
+
+        // One at a time, and waiting for all of them, gives the same.
+        let second = SourceEngine(rollingSeconds: 30), single = DecoderEngine(maximumBusy: 1)
+        var found: [String] = []
+        for i in 0 ..< 12 {
+            add(i, to: second)
+            for case let .decoded(_, list) in await step(single, second, i + 1, nil).events { found += list.map(\.text) }
+        }
+        XCTAssertEqual(found, expected)
+    }
+
+    /// A recording without clock times that jumps back counts on from the
+    /// moment of the jump: what is heard then is listed at the time it is heard.
+    func testClockAfterARecordingJumpsBack() async throws {
+        let rate = 96_000.0, center = 144.4e6
+        var iq = noise(12, rate: rate)
+        for (i, at) in [2.0, 9.0].enumerated() {
+            let frame = AX25Frame(destination: AX25Address(callsign: "APZ001"), source: AX25Address(callsign: "N0CALL"), path: [], information: Array(">number \(i)".utf8))
+            APRSModulator.add(frame, to: &iq, sampleRate: rate, offsetHz: -10_000, startTime: at) { _ in 0.5 }
+        }
+        var settings = DecoderSettings()
+        (settings.aprsLive, settings.cwLive) = (true, true)
+        let capture = SourceEngine(rollingSeconds: 30), engine = DecoderEngine()
+        var heard: [Double] = []
+        // Ten seconds from second 2, then from second 0 again.
+        for (i, second) in (Array(2 ..< 12) + Array(0 ..< 12)).enumerated() {
+            let from = second * Int(rate), to = from + Int(rate)
+            capture.ingest(IQBlock(samples: Array(iq[(2 * from) ..< (2 * to)]), sampleRate: rate, centerFrequency: center, startIndex: from))
+            let result = await engine.step(capture: capture, channel: 0, settings: settings, registry: .station(keyring: MeshtasticKeyring()), usableHalfWidth: rate / 2,
+                                           listenHz: 144.41e6, now: 1_000 + Double(i + 1), isRecording: true)
+            for case let .decoded(_, list) in result.events { heard += list.filter { $0.decoderID == APRSDecoder.id }.map { $0.time.timeIntervalSince1970 - 1_000 } }
+        }
+        // Played 0, 7, 12 and 19 seconds after the start.
+        XCTAssertEqual(heard.count, 4, "\(heard)")
+        for (time, played) in zip(heard, [0.0, 7, 12, 19]) { XCTAssertEqual(time, played, accuracy: 0.5) }
+    }
+
     func testAPRSChannels() async {
         var settings = DecoderSettings()
         settings.aprsLive = true
@@ -94,11 +218,11 @@ final class PacketAndPictureLiveTests: XCTestCase {
     }
 
     func testPictureGrowsAndSurvivesTuning() async throws {
-        let rate = 24_000.0, center = 14.235e6, dial = 14.230e6
+        let rate = 24_000.0, center = 14.245e6, dial = 14.240e6
         var settings = DecoderSettings()
         settings.sstvLive = true
         let first = plan(settings, center: center, rate: rate, listen: dial, filter: 200 ... 2_900)
-        XCTAssertEqual(first.jobs.map(\.label), ["SSTV 14.230 MHz"])
+        XCTAssertEqual(first.jobs.map(\.label), ["SSTV 14.240 MHz"])
         var iq = noise(43, rate: rate)
         SSTVModulator.add(gray(180), mode: "Robot 36", to: &iq, sampleRate: rate, offsetHz: dial - center, path: .upperSideband, startTime: 2) { _ in 0.5 }
         let half = Int(20 * rate), controller = DecoderController(directory: nil)
@@ -135,7 +259,7 @@ final class PacketAndPictureLiveTests: XCTestCase {
     /// The live loop: Listen moves by 200 Hz in the middle of a picture, and
     /// later the band follows it.
     func testEngineKeepsThePicturesBand() async throws {
-        let rate = 24_000.0, center = 14.235e6, dial = 14.230e6
+        let rate = 24_000.0, center = 14.245e6, dial = 14.240e6
         var iq = noise(48, rate: rate)
         SSTVModulator.add(gray(150), mode: "Robot 36", to: &iq, sampleRate: rate, offsetHz: dial - center, path: .upperSideband, startTime: 2) { _ in 0.5 }
         let capture = SourceEngine(rollingSeconds: 30), engine = DecoderEngine(), controller = DecoderController(directory: nil)
@@ -152,10 +276,54 @@ final class PacketAndPictureLiveTests: XCTestCase {
                                            usableHalfWidth: rate / 2, listenHz: i < 15 ? dial : dial + 200, listenFilter: 200 ... 2_900, now: 1e9 + Double(i + 1))
             if let plan = result.newPlan { controller.applyPlan(plan, goingOn: result.goingOn) }
             controller.apply(result.events)
-            if i == 30 { XCTAssertEqual(controller.jobs.map(\.id).sorted(), ["cw@14230200", "sstv@14230000"]) }
+            if i == 30 { XCTAssertEqual(controller.jobs.map(\.id).sorted(), ["cw@14240200", "sstv@14240000"]) }
         }
         XCTAssertEqual(controller.pictures.map(\.picture.rows), [240])
-        XCTAssertEqual(controller.jobs.map(\.id).sorted(), ["cw@14230200", "sstv@14230200"])
+        XCTAssertEqual(controller.jobs.map(\.id).sorted(), ["cw@14240200", "sstv@14240200"])
+    }
+
+    /// A picture on 14.230 MHz is found with Listen beside it, as a real one
+    /// was missed once, and is not cut off when Listen moves.
+    func testStandardFrequencyIsReadWhereverListenIs() async throws {
+        let rate = 24_000.0, center = 14.235e6
+        var iq = noise(43, rate: rate)
+        SSTVModulator.add(gray(150), mode: "Robot 36", to: &iq, sampleRate: rate, offsetHz: 14.2303e6 - center, path: .upperSideband, startTime: 2) { _ in 0.5 }
+        let capture = SourceEngine(rollingSeconds: 30), engine = DecoderEngine(), controller = DecoderController(directory: nil)
+        var settings = DecoderSettings()
+        settings.sstvLive = true
+        let block = Int(rate)
+        for i in 0 ..< iq.count / 2 / block {
+            capture.ingest(IQBlock(samples: Array(iq[(2 * i * block) ..< (2 * (i + 1) * block)]), sampleRate: rate, centerFrequency: center, startIndex: i * block))
+            let listen = i < 10 ? 14.231e6 : i < 20 ? 14.2385e6 : 14.2302e6
+            let result = await engine.step(capture: capture, channel: 0, settings: settings, registry: .station(keyring: MeshtasticKeyring()),
+                                           usableHalfWidth: rate / 2, listenHz: listen, listenFilter: 200 ... 2_900, now: 1e9 + Double(i + 1))
+            if let plan = result.newPlan { controller.applyPlan(plan, goingOn: result.goingOn) }
+            controller.apply(result.events)
+        }
+        XCTAssertEqual(controller.pictures.map(\.picture.rows), [240])
+        XCTAssertEqual(try XCTUnwrap(controller.pictures.first).frequencyHz, 14.2303e6, accuracy: 10)
+    }
+
+    /// A sender 1.2 kHz above 14.230 MHz, with Listen on it: two searches read it, one picture is shown.
+    func testPictureInTwoBandsIsShownOnce() async throws {
+        let rate = 24_000.0, center = 14.235e6, dial = 14.2312e6
+        var settings = DecoderSettings()
+        settings.sstvLive = true
+        let plan = plan(settings, center: center, rate: rate, listen: dial, filter: 200 ... 2_900)
+        XCTAssertEqual(plan.jobs.map(\.id), ["sstv@dial14230000", "sstv@14231200"])
+        var iq = noise(43, rate: rate)
+        SSTVModulator.add(gray(180), mode: "Robot 36", to: &iq, sampleRate: rate, offsetHz: dial - center, path: .upperSideband, startTime: 2) { _ in 0.5 }
+        let pipeline = pipeline(plan, center: center, rate: rate), controller = DecoderController(directory: nil)
+        controller.applyPlan(plan)
+        let events = feed(iq, to: pipeline, rate: rate) + pipeline.finish()
+        let readers = events.compactMap { event -> String? in
+            if case let .decoded(id, list) = event, list.first?.picture != nil { return id }
+            return nil
+        }
+        XCTAssertEqual(Set(readers), Set(plan.jobs.map(\.id)))
+        controller.apply(events)
+        XCTAssertEqual(controller.pictures.map(\.picture.rows), [240])
+        XCTAssertEqual(controller.entries.count, 1)
     }
 
     func testPictureEndsWhenItsJobStops() async throws {
@@ -188,7 +356,7 @@ final class PacketAndPictureLiveTests: XCTestCase {
             plan(settings, center: center, rate: 2e6, listen: listen, filter: filter).jobs
         }
         // On sideband the filter, on FM the whole channel.
-        XCTAssertEqual(jobs(14.2e6, 14.23e6, 200 ... 2_900).map { $0.upperHz - $0.lowerHz }, [2_700])
+        XCTAssertEqual(jobs(14.1e6, 14.1e6, 200 ... 2_900).map { $0.upperHz - $0.lowerHz }, [4_300, 2_700])
         XCTAssertEqual(jobs(144.6e6, 144.5e6, -6_000 ... 6_000).map { $0.upperHz - $0.lowerHz }, [22_000])
         XCTAssertEqual(jobs(146e6, 146.5e6, -6_000 ... 6_000).map(\.label), ["SSTV 145.800 MHz", "SSTV 146.500 MHz"])
         XCTAssertEqual(jobs(146e6, 145.801e6, -6_000 ... 6_000).map(\.label), ["SSTV 145.800 MHz"])
