@@ -5,6 +5,7 @@
 import Foundation
 import SIGINTCore
 import SIGINTDecode
+import SIGINTOperations
 import SIGINTSources
 import SIGINTStation
 @testable import SIGINTUI
