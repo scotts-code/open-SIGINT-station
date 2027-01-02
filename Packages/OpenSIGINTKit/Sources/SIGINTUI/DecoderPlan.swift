@@ -20,6 +20,10 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
     public var meshLive = false
     /// D-STAR callsigns and messages on the Listen frequency, continuously.
     public var dstarLive = false
+    /// P25 talkgroups and radio IDs on the Listen frequency, continuously.
+    public var p25Live = false
+    /// System Fusion call signs on the Listen frequency, continuously.
+    public var fusionLive = false
     /// Morse code on the Listen frequency as text, continuously.
     public var cwLive = false
     /// Aircraft (ADS-B and Mode S) on 1090 MHz, continuously.
@@ -92,6 +96,8 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
         wsprLive = try c.decodeIfPresent(Bool.self, forKey: .wsprLive) ?? d.wsprLive
         meshLive = try c.decodeIfPresent(Bool.self, forKey: .meshLive) ?? d.meshLive
         dstarLive = try c.decodeIfPresent(Bool.self, forKey: .dstarLive) ?? d.dstarLive
+        p25Live = try c.decodeIfPresent(Bool.self, forKey: .p25Live) ?? d.p25Live
+        fusionLive = try c.decodeIfPresent(Bool.self, forKey: .fusionLive) ?? d.fusionLive
         cwLive = try c.decodeIfPresent(Bool.self, forKey: .cwLive) ?? d.cwLive
         adsbLive = try c.decodeIfPresent(Bool.self, forKey: .adsbLive) ?? d.adsbLive
         rttyLive = try c.decodeIfPresent(Bool.self, forKey: .rttyLive) ?? d.rttyLive
@@ -447,6 +453,21 @@ public struct DecoderPlan: Equatable, Sendable {
                                            lookback: 6))
             }
         }
+        for (isOn, id, name) in [(settings.p25Live, P25Decoder.id, "P25"), (settings.fusionLive, FusionDecoder.id, "System Fusion")] where isOn {
+            guard let f = place(id, name, mostHz: 25_000)?.hertz else { continue }
+            let bw = DecoderFrequencies.dstarChannelHz
+            let label = name + " " + FrequencyLabel.mhz(f)
+            if !inside(f - bw / 2, f + bw / 2) {
+                noteOutside(label, id)
+            } else if allowed(id, label, f - bw / 2, f + bw / 2) {
+                plan.jobs.append(DecodeJob(id: "\(id)@\(Int(f))", decoderID: id, label: label,
+                                           lowerHz: f - bw / 2, upperHz: f + bw / 2, tapCenterHz: f, tapBandwidthHz: bw,
+                                           decimation: autoDecimation(bw),
+                                           // Longer than a frame (0.18 s), with enough before it to
+                                           // settle what a weak signal says.
+                                           timing: .continuous(longest: 0.25, preamble: 0.1), keepSeconds: 10, lookback: 1))
+            }
+        }
         if settings.cwLive, let spot = place("cw", "CW", mostHz: 3_000) {
             // The strongest signal near the Listen frequency, or in the analysis band.
             let f = spot.hertz
@@ -780,11 +801,12 @@ struct PresetMeshtasticDecoder: SignalDecoder {
 }
 
 extension DecoderRegistry {
-    /// FT8, FT4, WSPR, ALE addresses, D-STAR, Morse, radioteletype, PSK31, MFSK16, APRS, SSTV, SELCAL, ADS-B, weather balloons and Meshtastic (every preset, with the
+    /// FT8, FT4, WSPR, ALE addresses, D-STAR, P25, System Fusion, Morse, radioteletype, PSK31, MFSK16, APRS, SSTV, SELCAL, ADS-B, weather balloons and Meshtastic (every preset, with the
     /// user's keyring), and the checks for ALE and MIL-STD-188-110A, behind one privacy policy.
     static func station(policy: PrivacyPolicy = .usDefault, keyring: MeshtasticKeyring, marsAndCAP: Bool = false,
                         rtty: RTTYChoice = RTTYChoice()) -> DecoderRegistry {
         var registry = DecoderRegistry(policy: policy, decoders: [FT8Decoder(), FT4Decoder(), WSPRDecoder(), ALEDecoder(), DStarDecoder(marsAndCAP: marsAndCAP),
+                                                                           P25Decoder(), FusionDecoder(marsAndCAP: marsAndCAP),
                                                                            CWDecoder(), CWDecoder(byCharacter: true), ADSBDecoder(),
                                                                            RTTYDecoder(choice: rtty), RTTYDecoder(byCharacter: true, choice: rtty),
                                                                            FSKDecoder(), FSKDecoder(live: true),
