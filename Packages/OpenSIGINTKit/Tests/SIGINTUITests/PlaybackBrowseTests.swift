@@ -129,12 +129,93 @@ final class PlaybackBrowseTests: XCTestCase {
         XCTAssertEqual(controller.playbackJumpLines, [before])
         XCTAssertTrue(controller.settingsChangeNotes[before]?.hasPrefix("recording moved ahead 48 s") ?? false, "\(controller.settingsChangeNotes)")
 
-        // A box there is honest about having no raw signal, and as long as its signal.
-        XCTAssertNil(controller.oldestLineWithIQ())
+        // A box there has its raw signal, from the file: never played.
+        XCTAssertEqual(controller.oldestLineWithIQ(), controller.displayHistory.oldestNumber)
+        XCTAssertNil(controller.firstLineWithoutIQ())
         controller.selectRegion(fromLine: newest - 30, toLine: newest, frequencies: 9.99e6, 10.01e6)
         let box = try XCTUnwrap(controller.activeSelection)
         XCTAssertEqual(box.region.duration, Double(box.region.samples.count) / Self.rate, accuracy: 1e-6)
-        XCTAssertTrue(controller.signalSummary(of: box).contains("without playing it"), controller.signalSummary(of: box))
+        XCTAssertEqual(controller.coverage(of: box.region).state, .full)
+        let recording = try XCTUnwrap(controller.fileSource?.recording)
+        let wanted = try SampleConverter.complexFloats(from: SigMFSampleReader(recording: recording)
+            .readRaw(at: box.region.samples.lowerBound, count: box.region.samples.count), datatype: recording.datatype)
+        let early = await controller.rawSignal(of: box.region)
+        XCTAssertEqual(early?.slice.samples, wanted, "before the box has its copy")
+        XCTAssertEqual(early?.slice.startIndex, box.region.samples.lowerBound)
+        await controller.holdTask?.value
+        let held = try XCTUnwrap(controller.activeSelection?.held)
+        XCTAssertEqual(held.ring.indexRange, box.region.samples)
+        XCTAssertEqual(held.ring.floats(box.region.samples).samples, wanted)
+        let began = Date(timeIntervalSince1970: 1_780_315_200).timeIntervalSinceReferenceDate
+        XCTAssertEqual(try XCTUnwrap(early).startTime, began + Double(box.region.samples.lowerBound) / Self.rate, accuracy: 0.001)
+        let around = await controller.signalAround(box.region)
+        // Decoders get up to 15 s around it, not past the file's ends.
+        XCTAssertEqual(around?.indexRange, max(box.region.samples.lowerBound - Int(15 * Self.rate), 0)
+            ..< min(box.region.samples.upperBound + Int(15 * Self.rate), recording.sampleCount))
+        // Closed, the box still has it.
+        controller.close()
+        let after = await controller.rawSignal(of: box.region)
+        XCTAssertEqual(after?.slice.samples, wanted)
+    }
+
+    /// The overview shows each second's tone at its place, highest frequency
+    /// first, and says that it only samples the file.
+    func testTheOverviewShowsTheWholeRecording() async throws {
+        let controller = try open(seconds: 40)
+        defer { controller.close() }
+        try await wait("the overview") { controller.overview != nil }
+        let overview = try XCTUnwrap(controller.overview)
+        XCTAssertEqual(overview.rows.count, 32)
+        let columns = try XCTUnwrap(overview.rows.first).count
+        XCTAssertEqual(columns, 40 * 48_000 / 4_096)
+        for second in [2, 11, 27, 38] {
+            let column = Int((Double(second) + 0.5) / 40 * Double(columns))
+            let strongest = try XCTUnwrap(overview.rows.indices.max { overview.rows[$0][column] < overview.rows[$1][column] })
+            let expected = (Self.rate / 2 - Self.tone(atSecond: second)) / Self.rate * 32
+            XCTAssertEqual(Double(strongest) + 0.5, expected, accuracy: 1, "second \(second)")
+        }
+        XCTAssertEqual(overview.title, "Overview")
+        XCTAssertFalse(overview.help.contains("missing"))
+        let few = try XCTUnwrap(RecordingOverview.make(of: XCTUnwrap(controller.fileSource).recording, columns: 10))
+        XCTAssertEqual(few.fraction, 10 * 4 * 4_096 / 1_920_000, accuracy: 1e-9)
+        XCTAssertEqual(few.title, "Overview: samples 9% of the file")
+        XCTAssertTrue(few.help.contains("short bursts can be missing"))
+        XCTAssertGreaterThan(few.levels.upperBound, few.levels.lowerBound + 20)
+        controller.close()
+        XCTAssertNil(controller.overview)
+    }
+
+    /// Reading part of a recording from its file, over the place where it
+    /// starts over and over a retune.
+    func testPartOfARecordingIsReadFromItsFile() throws {
+        var metadata = SigMFMetadata()
+        metadata.version = SigMFMetadata.specVersion
+        metadata.datatypeString = "ci16_le"
+        metadata.sampleRate = Self.rate
+        metadata.captures = [["core:sample_start": .int(0), "core:frequency": .double(10e6), "core:datetime": "2026-06-01T12:00:00Z"],
+                             ["core:sample_start": .int(700), "core:frequency": .double(11e6)]]
+        let base = directory.appendingPathComponent("part")
+        try metadata.encoded().write(to: base.appendingPathExtension("sigmf-meta"))
+        let values = (0 ..< 2_000).map { Int16($0) }
+        try values.withUnsafeBytes { try Data($0).write(to: base.appendingPathExtension("sigmf-data")) }
+        let recording = try SigMFRecording(url: base.appendingPathExtension("sigmf-meta"))
+        for folder in [nil, directory] {
+            let ring = try XCTUnwrap(SampleRing.read(recording, 2_600 ..< 3_300, storage: .int16, inFileAt: folder))
+            XCTAssertEqual(ring.isInFile, folder != nil)
+            XCTAssertEqual(ring.indexRange, 2_600 ..< 3_300)
+            let got = ring.floats(2_600 ..< 3_300).samples
+            XCTAssertEqual(got, (2_600 ..< 3_300).flatMap { index -> [Float] in
+                let place = index % 1_000
+                return [Float(2 * place) / 32_768, Float(2 * place + 1) / 32_768]
+            })
+            XCTAssertEqual(ring.segments(in: 2_600 ..< 3_300).map(\.startIndex), [2_600, 2_700, 3_000])
+            XCTAssertEqual(ring.segments(in: 2_600 ..< 3_300).map(\.centerFrequency), [10e6, 11e6, 10e6])
+            XCTAssertEqual(ring.timeAnchor(atOrBefore: 2_999)?.sampleIndex, 2_000)
+            XCTAssertEqual(ring.timeAnchor(atOrBefore: 3_299)?.sampleIndex, 3_000)
+        }
+        // Cut short since it was opened.
+        try Data(count: 400).write(to: base.appendingPathExtension("sigmf-data"))
+        XCTAssertNil(try SampleRing.read(recording, 50 ..< 300, storage: .int16))
     }
 
     func testPlayingCarriesOnFromWhereItIsLetGo() async throws {

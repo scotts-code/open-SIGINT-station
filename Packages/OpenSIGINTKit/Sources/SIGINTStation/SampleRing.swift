@@ -3,6 +3,7 @@
 
 import Foundation
 import SIGINTCore
+import SIGINTSources
 
 /// How a sample ring holds samples. Each device is stored in its own
 /// format, so an 8-bit HackRF takes half the memory of 16-bit storage.
@@ -458,6 +459,67 @@ public final class SampleRing: @unchecked Sendable {
             copy.segmentList = tunings
         }
         return copy
+    }
+
+    /// A ring over part of a recording, read from its file without playing
+    /// it; for reading only. `range` is in the stream's sample indices,
+    /// which go on counting when the recording starts over. With `directory`
+    /// it goes to a temporary file, as in `copy`. Nil when there is nothing.
+    public static func read(_ recording: SigMFRecording, _ range: Range<Int>, storage: SampleStorage,
+                            inFileAt directory: URL? = nil) throws -> SampleRing? {
+        let length = recording.sampleCount, count = range.count, width = storage.bytesPerSample
+        guard count > 0, length > 0, range.lowerBound >= 0 else { return nil }
+        let reader = try SigMFSampleReader(recording: recording)
+        let file = try directory.map { try UnnamedFile(directory: $0, bytes: count * width) }
+        let memory = file == nil ? SampleRing(storage: storage, capacity: count) : nil
+        let most = 1 << 18
+        let scratch = UnsafeMutableRawPointer.allocate(byteCount: most * width, alignment: 16)
+        defer { scratch.deallocate() }
+        var tags: [StreamTag] = [], segments: [Segment] = []
+        var index = range.lowerBound
+        while index < range.upperBound {
+            try Task.checkCancellation()
+            let place = index % length
+            // One piece of the file, one piece of the ring, one tuning.
+            var wanted = min(range.upperBound - index, length - place, count - index % count, most)
+            let center = recording.metadata.centerFrequency(atSample: place)
+            for capture in recording.metadata.captures {
+                let start = Int(capture["core:sample_start"]?.intValue ?? 0)
+                if start > place { wanted = min(wanted, start - place) }
+            }
+            let samples = try SampleConverter.complexFloats(from: reader.readRaw(at: place, count: wanted), datatype: recording.datatype)
+            // A file that has been cut short since it was opened.
+            guard samples.count == 2 * wanted else { return nil }
+            samples.withUnsafeBufferPointer { source in
+                if let base = source.baseAddress { store(base, count: wanted, into: scratch, slot: 0, storage: storage) }
+            }
+            let offset = index % count * width
+            if let file {
+                try file.write(scratch, bytes: wanted * width, at: offset)
+            } else if let memory {
+                (memory.buffer + offset).copyMemory(from: scratch, byteCount: wanted * width)
+            }
+            if index == range.lowerBound || place == 0 {
+                if place == 0 { tags.append(StreamTag(sampleIndex: index, .streamStart)) }
+                if let anchor = FileSource.recordingAnchor(startDate: recording.metadata.startDate, sampleRate: recording.sampleRate, offset: index - place) {
+                    tags.append(StreamTag(sampleIndex: index, .time(anchor)))
+                }
+            }
+            if segments.last.map({ $0.centerFrequency != center }) ?? true {
+                segments.append(Segment(startIndex: index, centerFrequency: center, sampleRate: recording.sampleRate))
+            }
+            index += wanted
+        }
+        guard let ring = try memory ?? file.map({ SampleRing(storage: storage, capacity: count, mapped: try $0.map()) }) else { return nil }
+        ring.lock.withLock {
+            ring.started = true
+            ring.run = nextRun()
+            ring.start = range.lowerBound
+            ring.end = range.upperBound
+            ring.tagList = tags
+            ring.segmentList = segments
+        }
+        return ring
     }
 
     /// The newest time anchor at or before a sample, from the tags held.
