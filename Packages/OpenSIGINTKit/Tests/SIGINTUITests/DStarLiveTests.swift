@@ -5,6 +5,7 @@
 import Foundation
 @testable import SIGINTDecode
 import SIGINTMesh
+import SIGINTOperations
 @testable import SIGINTUI
 import XCTest
 
@@ -60,9 +61,9 @@ final class DStarLogTests: XCTestCase {
         let controller = DecoderController(directory: nil)
         let chunk = 2 * 12_000
         for start in stride(from: 0, to: iq.count, by: chunk) {
-            controller.apply(pipeline.ingest(Array(iq[start ..< min(start + chunk, iq.count)]), startIndex: start / 2) ?? [])
+            controller.runner.apply(pipeline.ingest(Array(iq[start ..< min(start + chunk, iq.count)]), startIndex: start / 2) ?? [])
         }
-        controller.apply(pipeline.finish())
+        controller.runner.apply(pipeline.finish())
         XCTAssertEqual(controller.entries.map { $0.fields["kind"] }, ["header", "message", "data"])
         XCTAssertEqual(controller.entries.first?.text, "N0CALL to CQCQCQ, direct")
         XCTAssertEqual(controller.entries.last?.text, words)

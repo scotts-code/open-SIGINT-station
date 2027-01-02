@@ -6,6 +6,7 @@ import Foundation
 import SIGINTCore
 @testable import SIGINTDecode
 @testable import SIGINTMesh
+import SIGINTOperations
 @testable import SIGINTUI
 import XCTest
 
@@ -126,7 +127,7 @@ final class DecoderPlaceTests: XCTestCase {
         let station = StationController(), decoders = station.decoders
         decoders.settings = DecoderSettings() // not what an earlier run left saved
         (decoders.settings.ft8Live, decoders.settings.rttyLive) = (true, true)
-        decoders.applyPlan(plan { ($0.ft8Live, $0.rttyLive) = (true, true) })
+        decoders.runner.applyPlan(plan { ($0.ft8Live, $0.rttyLive) = (true, true) })
         XCTAssertFalse(station.audio.enabled)
         let rows = decoders.liveRows()
         XCTAssertEqual(rows.map(\.name), ["FT8", "RTTY"])
@@ -180,8 +181,8 @@ final class DecoderPlaceTests: XCTestCase {
             labels += p.jobs.map(\.label)
             let pipeline = DecoderPipeline(plan: p, registry: registry, centerHz: center, sampleRate: rate,
                                            timeBase: DecoderTimeBase(referenceIndex: 0, referenceTime: 0, sampleRate: rate))
-            controller.apply(pipeline.ingest(iq, startIndex: 0) ?? [])
-            controller.apply(pipeline.finish())
+            controller.runner.apply(pipeline.ingest(iq, startIndex: 0) ?? [])
+            controller.runner.apply(pipeline.finish())
         }
         XCTAssertEqual(Set(labels).count, 2, "\(labels)")
         XCTAssertEqual(controller.entries.map(\.text), ["CQ K1ABC FN42"])

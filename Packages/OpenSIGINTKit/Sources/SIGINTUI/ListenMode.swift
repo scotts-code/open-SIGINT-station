@@ -4,6 +4,7 @@
 import Foundation
 import SIGINTAudio
 import SIGINTDecode
+import SIGINTOperations
 
 /// A digital mode picked in Listen like AM or NFM.
 public enum DigitalMode: String, CaseIterable, Identifiable, Codable, Sendable {

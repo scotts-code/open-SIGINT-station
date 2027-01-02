@@ -5,6 +5,7 @@
 import Foundation
 @testable import SIGINTDecode
 import SIGINTMesh
+@testable import SIGINTOperations
 @testable import SIGINTUI
 import XCTest
 
@@ -37,8 +38,8 @@ final class CWLiveTests: XCTestCase {
             events += pipeline.ingest(Array(iq[start ..< min(start + chunk, iq.count)]), startIndex: start / 2) ?? []
         }
         events += pipeline.finish()
-        controller.jobs = plan.jobs.map { DecodeJobStatus(id: $0.id, label: $0.label) }
-        controller.apply(events)
+        controller.runner.jobs = plan.jobs.map { DecodeJobStatus(id: $0.id, label: $0.label) }
+        controller.runner.apply(events)
         return events
     }
 
@@ -59,7 +60,7 @@ final class CWLiveTests: XCTestCase {
         let events = await log([("W9XYZ DE K1ABC KN", 15, 9.5), ("K1ABC DE W9XYZ R TU", 28, 32)], seconds: 62, controller: controller)
         XCTAssertEqual(controller.entries.map(\.text), ["W9XYZ DE K1ABC KN", "K1ABC DE W9XYZ R TU"])
         // The same text again, as a looping recording gives it.
-        controller.apply(events)
+        controller.runner.apply(events)
         XCTAssertEqual(controller.entries.count, 2)
         XCTAssertEqual(controller.entries.last?.text, "K1ABC DE W9XYZ R TU")
         let heard = events.compactMap { event -> Bool? in
@@ -92,7 +93,7 @@ final class CWLiveTests: XCTestCase {
         for i in iq.indices { iq[i] = Float((i * 7_919 + i / 3) % 101) / 101 - 0.5 }
         CWModulator.add(CWModulator.marks("CQ DE K1ABC", keying: .init()), to: &iq, sampleRate: rate, offsetHz: 900, amplitude: 1, startTime: 1)
         let registry = DecoderRegistry.station(keyring: MeshtasticKeyring())
-        let (outcome, text) = DecoderController.decodeBox(registry: registry, decoderID: "cw", samples: iq, sampleRate: rate, captureCenter: 7.03e6,
+        let (outcome, text) = DecodeOnce.decodeBox(registry: registry, decoderID: "cw", samples: iq, sampleRate: rate, captureCenter: 7.03e6,
                                                           lowerHz: 7_030_880, upperHz: 7_030_920, startTime: nil)
         XCTAssertEqual(outcome.messages.map(\.text), ["CQ DE K1ABC"])
         XCTAssertEqual(text, "CW (Morse): read 1 message in this box.")

@@ -4,6 +4,7 @@
 import Foundation
 import SIGINTIdentify
 import SIGINTMeasure
+import SIGINTOperations
 
 /// What the inspector shows about one measured signal's likely identity.
 /// Built from the measurement report after measuring, never instead of it.

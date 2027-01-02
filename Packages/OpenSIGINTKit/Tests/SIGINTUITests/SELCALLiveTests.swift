@@ -6,6 +6,7 @@ import Foundation
 import SIGINTCore
 @testable import SIGINTDecode
 import SIGINTMesh
+@testable import SIGINTOperations
 @testable import SIGINTUI
 import XCTest
 
@@ -95,8 +96,8 @@ final class SELCALLiveTests: XCTestCase {
         }
         events += pipeline.finish()
         let controller = DecoderController(directory: nil)
-        controller.applyPlan(plan)
-        controller.apply(events)
+        controller.runner.applyPlan(plan)
+        controller.runner.apply(events)
         XCTAssertEqual(controller.entries.map(\.text), calls.map(\.0))
         for (entry, call) in zip(controller.entries, calls) {
             XCTAssertEqual(entry.time.timeIntervalSince1970, 1_000 + call.1, accuracy: 0.2)
@@ -104,7 +105,7 @@ final class SELCALLiveTests: XCTestCase {
         }
         XCTAssertEqual(controller.jobs.first?.total, calls.count)
         // The same again, as after the searched band moved.
-        controller.apply(events)
+        controller.runner.apply(events)
         XCTAssertEqual(controller.entries.count, calls.count)
     }
 
@@ -134,7 +135,7 @@ final class SELCALLiveTests: XCTestCase {
         var iq = noise(4, rate: rate, level: 0.02)
         SELCALModulator.add("CF-JR", to: &iq, sampleRate: rate, carrierHz: -4_000, startTime: 0.8, tone: 0.1, carrier: 0.1)
         func box(_ lower: Double, _ upper: Double) -> (outcome: DecodeOutcome, text: String) {
-            DecoderController.decodeBox(registry: registry, decoderID: SELCALDecoder.id, samples: iq, sampleRate: rate, captureCenter: center,
+            DecodeOnce.decodeBox(registry: registry, decoderID: SELCALDecoder.id, samples: iq, sampleRate: rate, captureCenter: center,
                                         lowerHz: lower, upperHz: upper, startTime: 0)
         }
         let found = box(8.8462e6, 8.8477e6)

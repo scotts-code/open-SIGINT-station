@@ -6,6 +6,7 @@ import Foundation
 import SIGINTCore
 @testable import SIGINTDecode
 @testable import SIGINTMesh
+import SIGINTOperations
 @testable import SIGINTUI
 import XCTest
 
@@ -28,23 +29,23 @@ final class DecoderMarksTests: XCTestCase {
     func testEachRunningDecoderHasAMarkWithItsBand() async throws {
         let controller = DecoderController(directory: nil)
         XCTAssertTrue(controller.marks.isEmpty)
-        controller.applyPlan(plan { ($0.ft8Live, $0.cwLive, $0.rttyLive) = (true, true, true) })
+        controller.runner.applyPlan(plan { ($0.ft8Live, $0.cwLive, $0.rttyLive) = (true, true, true) })
         XCTAssertEqual(controller.marks.map(\.name), ["FT8", "CW", "RTTY"])
         let rtty = try XCTUnwrap(controller.marks.last)
         XCTAssertEqual(rtty.lowerHz, 7.0967e6, accuracy: 0.01)
         XCTAssertEqual(rtty.upperHz, 7.0994e6, accuracy: 0.01)
         XCTAssertEqual(rtty.place, "7.0980 MHz, 2.7 kHz wide")
         XCTAssertFalse(rtty.isReading)
-        controller.applyPlan(plan({ $0.meshLive = true }, center: 906.5e6))
+        controller.runner.applyPlan(plan({ $0.meshLive = true }, center: 906.5e6))
         XCTAssertEqual(controller.marks.map(\.name), ["Meshtastic LongFast"])
     }
 
     func testReadingHoldsThroughAShortPause() async throws {
         let controller = DecoderController(directory: nil)
-        controller.applyPlan(plan { $0.rttyLive = true })
+        controller.runner.applyPlan(plan { $0.rttyLive = true })
         let id = try XCTUnwrap(controller.jobs.first?.id), t0 = Date(timeIntervalSince1970: 1_000)
         func window(_ second: Double, count: Int, heard: Bool) -> Bool {
-            controller.apply([.window(jobID: id, end: t0 + second, count: count, heard: heard)])
+            controller.runner.apply([.window(jobID: id, end: t0 + second, count: count, heard: heard)])
             return controller.marks[0].isReading
         }
         XCTAssertFalse(window(0, count: 0, heard: true), "a signal it cannot read")
@@ -55,7 +56,7 @@ final class DecoderMarksTests: XCTestCase {
         XCTAssertTrue(window(8, count: 1, heard: true))
         XCTAssertTrue(window(12, count: 0, heard: true))
         XCTAssertTrue(window(16, count: 0, heard: true), "the same signal goes on")
-        controller.apply([.failed(jobID: id, "stopped")])
+        controller.runner.apply([.failed(jobID: id, "stopped")])
         XCTAssertFalse(controller.marks[0].isReading)
         XCTAssertEqual(controller.marks[0].status, "stopped")
     }
@@ -63,7 +64,7 @@ final class DecoderMarksTests: XCTestCase {
     func testAClickLeadsToTheDecodersTextInThePanel() async {
         let controller = DecoderController(directory: nil, panel: DecodePanelState(defaults: UserDefaults(suiteName: "decoder-marks-tests")!))
         (controller.settings.ft8Live, controller.settings.rttyLive) = (true, true)
-        controller.applyPlan(plan { ($0.ft8Live, $0.rttyLive) = (true, true) })
+        controller.runner.applyPlan(plan { ($0.ft8Live, $0.rttyLive) = (true, true) })
         (controller.panel.isShown, controller.panel.folded) = (false, true)
         controller.show(controller.marks[1])
         XCTAssertEqual(controller.panelTab?.id, "rtty")
@@ -75,7 +76,7 @@ final class DecoderMarksTests: XCTestCase {
         func entry(_ decoder: String, _ text: String, at t: Double) -> DecodeLogEntry {
             DecodeLogEntry(id: 0, time: Date(timeIntervalSince1970: t), decoderID: decoder, source: decoder, frequencyHz: 7.075e6, text: text, fields: [:])
         }
-        controller.apply([.decoded(jobID: controller.jobs[0].id, [entry("ft8", "A", at: 1), entry("ft8", "B", at: 2)])])
+        controller.runner.apply([.decoded(jobID: controller.jobs[0].id, [entry("ft8", "A", at: 1), entry("ft8", "B", at: 2)])])
         (controller.tab, controller.filter) = ("mesh", "zzz")
         controller.openWindow(at: controller.panelTabs[0])
         XCTAssertEqual(controller.entries.first { $0.id == controller.shownEntryID }?.text, "B")
@@ -97,7 +98,7 @@ final class DecoderMarksTests: XCTestCase {
         XCTAssertEqual(after.top(of: .decoders), before.waterfallTop, "below the band plan bars")
         controller.waterfall.showDecoderMarks = false
         XCTAssertEqual(controller.barGeometry(height: 800), before)
-        controller.decoders.applyPlan(plan { $0.rttyLive = true })
+        controller.decoders.runner.applyPlan(plan { $0.rttyLive = true })
         XCTAssertTrue(controller.decoders.marks.count == 1 && controller.shownDecoderMarks.isEmpty, "decoding goes on without the marks")
         controller.waterfall.showDecoderMarks = true
         XCTAssertEqual(controller.shownDecoderMarks.count, 1)

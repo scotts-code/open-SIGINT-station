@@ -4,6 +4,7 @@
 #if canImport(Observation)
 import Foundation
 @testable import SIGINTDecode
+import SIGINTOperations
 @testable import SIGINTUI
 import XCTest
 #if canImport(Darwin)
@@ -56,7 +57,7 @@ final class AircraftOutputTests: XCTestCase {
             return DecodeLogEntry(id: i, time: t0.addingTimeInterval(0.5 * Double(i)), decoderID: "adsb", source: "ADS-B", frequencyHz: 1_090e6,
                                   snrDB: 20, text: "", fields: ["raw": frame.hex, "powerDBFS": "-20.0"])
         }
-        return DecoderController.track(entries, in: &tracker)
+        return FrameLists.track(entries, in: &tracker)
     }
 
     func testOffUntilTurnedOn() async throws {
@@ -114,7 +115,7 @@ final class AircraftOutputTests: XCTestCase {
         let frame = try XCTUnwrap(heard().first?.frame)
         let entry = DecodeLogEntry(id: 0, time: t0, decoderID: "adsb", source: "ADS-B", frequencyHz: 1_090e6, snrDB: 20, text: "",
                                    fields: ["raw": frame.hex])
-        controller.apply([.decoded(jobID: "adsb@1090", [entry, entry])])
+        controller.runner.apply([.decoded(jobID: "adsb@1090", [entry, entry])])
         XCTAssertEqual(controller.aircraft.count, 1)
         XCTAssertEqual(controller.aircraftOutput.sent, 0)
     }
@@ -139,7 +140,7 @@ final class AircraftOutputTests: XCTestCase {
                 DecodeLogEntry(id: 0, time: now, decoderID: "adsb", source: "ADS-B", frequencyHz: 1_090e6, snrDB: 20, text: "",
                                fields: ["raw": $0.hex, "powerDBFS": "-20.0"])
             }
-            output.send(DecoderController.track(entries, in: &tracker))
+            output.send(FrameLists.track(entries, in: &tracker))
             try await Task.sleep(for: .milliseconds(500))
         }
     }

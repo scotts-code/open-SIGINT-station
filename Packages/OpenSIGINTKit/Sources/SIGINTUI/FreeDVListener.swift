@@ -8,6 +8,7 @@ import SIGINTAudio
 import SIGINTCore
 import SIGINTDecode
 import SIGINTFreeDV
+import SIGINTOperations
 import SIGINTStation
 
 /// FreeDV digital voice on the Listen frequency, while FreeDV is the Listen
@@ -81,7 +82,7 @@ public final class FreeDVListener {
         guard self.engine === engine else { return }
         if station.selfTest.isRunning { return await pauseForSelfTest(engine) }
         if next != state { state = next }
-        for entry in heard { station.decoders.addListened(entry) }
+        for entry in heard { station.decoders.runner.addListened(entry) }
     }
 
     private func pauseForSelfTest(_ engine: FreeDVEngine) async {
@@ -250,7 +251,7 @@ actor FreeDVEngine {
         var time = Date(timeIntervalSinceNow: -Double(read - began) / rate)
         // A recording's signals have the time they were recorded.
         if let anchor, anchor.source == .recording {
-            time = Date(timeIntervalSince1970: DecoderController.recordedTime(ofSample: began, anchor: anchor, length: recordingLength))
+            time = Date(timeIntervalSince1970: anchor.recordedTime(ofSample: began, length: recordingLength))
         }
         // The same transmission, told again with its length, keeps its time.
         if let told, told.start == one.start { time = told.time }

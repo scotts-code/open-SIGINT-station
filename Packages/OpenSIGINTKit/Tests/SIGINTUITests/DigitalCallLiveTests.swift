@@ -5,6 +5,7 @@
 import Foundation
 @testable import SIGINTDecode
 import SIGINTMesh
+@testable import SIGINTOperations
 @testable import SIGINTUI
 import XCTest
 
@@ -28,9 +29,9 @@ final class DigitalCallLiveTests: XCTestCase {
                                            timeBase: DecoderTimeBase(referenceIndex: 0, referenceTime: 1_000, sampleRate: rate))
             let chunk = 2 * 12_000
             for start in stride(from: 0, to: iq.count, by: chunk) {
-                controller.apply(pipeline.ingest(Array(iq[start ..< min(start + chunk, iq.count)]), startIndex: start / 2) ?? [])
+                controller.runner.apply(pipeline.ingest(Array(iq[start ..< min(start + chunk, iq.count)]), startIndex: start / 2) ?? [])
             }
-            controller.apply(pipeline.finish())
+            controller.runner.apply(pipeline.finish())
         }
         return controller
     }
@@ -99,7 +100,7 @@ final class DigitalCallLiveTests: XCTestCase {
         let registry = DecoderRegistry.station(keyring: MeshtasticKeyring())
         // The box is narrower than the signal and a little off it.
         func result(_ id: String) -> (outcome: DecodeOutcome, text: String) {
-            DecoderController.decodeBox(registry: registry, decoderID: id, samples: iq, sampleRate: 250_000, captureCenter: 146e6,
+            DecodeOnce.decodeBox(registry: registry, decoderID: id, samples: iq, sampleRate: 250_000, captureCenter: 146e6,
                                         lowerHz: 146.037e6, upperHz: 146.042e6, startTime: 0)
         }
         XCTAssertEqual(result(P25Decoder.id).outcome.messages.map(\.text), ["Radio 77, to radio 42, not encrypted, network 293"])

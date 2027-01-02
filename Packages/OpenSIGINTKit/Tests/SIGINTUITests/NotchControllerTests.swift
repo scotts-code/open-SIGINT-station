@@ -10,6 +10,7 @@ import SIGINTMeasure
 @testable import SIGINTMesh
 import SIGINTSources
 import SIGINTStation
+@testable import SIGINTOperations
 @testable import SIGINTUI
 import XCTest
 

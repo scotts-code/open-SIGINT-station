@@ -7,6 +7,7 @@ import SIGINTDecode
 import SIGINTDetect
 import SIGINTIdentify
 import SIGINTMeasure
+import SIGINTOperations
 
 /// What the inspector's Decode button found: the modulation, the protocols
 /// that fit it, and what came of running their decoders
@@ -296,7 +297,7 @@ public struct SignalDecode: Sendable, Equatable {
 
     private func decode(_ step: Step, _ input: Input, _ registry: DecoderRegistry, _ library: EncodingLibrary) -> (Attempt, String?) {
         let band = searched(input, step)
-        let (outcome, text) = DecoderController.decodeBox(
+        let (outcome, text) = DecodeOnce.decodeBox(
             registry: registry, decoderID: step.id, samples: input.samples, sampleRate: input.sampleRate, captureCenter: centerHz,
             lowerHz: band.lowerBound, upperHz: band.upperBound, startTime: input.startTime)
         let messages = outcome.messages
@@ -413,7 +414,7 @@ extension InspectorController {
             DecodeLogEntry(id: 0, time: Date(timeIntervalSinceReferenceDate: region.startTime + m.timeOffset), decoderID: m.decoderID, source: title,
                            frequencyHz: m.frequencyHz, snrDB: m.snrDB, text: m.text, fields: m.fields, picture: m.picture)
         }
-        if !pictures.isEmpty { station.decoders.addPictures(pictures, jobID: nil) }
+        if !pictures.isEmpty { station.decoders.runner.addPictures(pictures, jobID: nil) }
         station.log("Decode: " + result.headline)
     }
 

@@ -6,6 +6,7 @@ import Foundation
 import SIGINTCore
 @testable import SIGINTDecode
 import SIGINTMesh
+@testable import SIGINTOperations
 @testable import SIGINTUI
 import XCTest
 
@@ -65,7 +66,7 @@ final class FSKLiveTests: XCTestCase {
             events += pipeline.ingest(Array(iq[2 * start ..< 2 * min(start + chunk, iq.count / 2)]), startIndex: start) ?? []
         }
         events += pipeline.finish()
-        controller.apply(events)
+        controller.runner.apply(events)
         let summaries = controller.entries.filter { $0.fields["kind"] == "summary" }
         XCTAssertEqual(summaries.map(\.text), ["2-tone FSK, 850 Hz shift, 75 baud. No known pattern in its bits, so the system is unknown."])
         XCTAssertEqual(try XCTUnwrap(summaries.first).frequencyHz, center + 6_300, accuracy: 3)
@@ -75,7 +76,7 @@ final class FSKLiveTests: XCTestCase {
         XCTAssertTrue(expected.contains(read.dropFirst(10).dropLast(20)), "the bits as sent, none twice and none missing")
         // The same again, as a looping recording gives it.
         let count = controller.entries.count
-        controller.apply(events)
+        controller.runner.apply(events)
         XCTAssertEqual(controller.entries.count, count)
     }
 
@@ -91,7 +92,7 @@ final class FSKLiveTests: XCTestCase {
     func testBoxes() async {
         var iq = signal(random(1_200), seconds: 18)
         func box(_ id: String, _ lo: Double, _ hi: Double) -> (DecodeOutcome, String) {
-            DecoderController.decodeBox(registry: registry, decoderID: id, samples: iq, sampleRate: rate, captureCenter: center, lowerHz: center + lo, upperHz: center + hi,
+            DecodeOnce.decodeBox(registry: registry, decoderID: id, samples: iq, sampleRate: rate, captureCenter: center, lowerHz: center + lo, upperHz: center + hi,
                                         startTime: nil)
         }
         let found = box("fsk", 5_850, 6_750)
@@ -128,7 +129,7 @@ final class FSKLiveTests: XCTestCase {
         try Data(json.utf8).write(to: meta)
         try signal(random(900), seconds: 14).withUnsafeBytes { Data($0) }.write(to: data)
         func decode(_ url: URL) throws -> [DecodeLogEntry] {
-            let (events, _) = try DecoderController.decodeRecordingFile(url: url, settings: DecoderSettings(), registry: registry, progress: { _ in }).get()
+            let (events, _) = try DecodeOnce.decodeRecording(url: url, settings: DecoderSettings(), registry: registry, progress: { _ in }).get()
             return events.flatMap { event -> [DecodeLogEntry] in if case let .decoded(_, list) = event { return list } else { return [] } }
         }
         for url in [meta, data] {

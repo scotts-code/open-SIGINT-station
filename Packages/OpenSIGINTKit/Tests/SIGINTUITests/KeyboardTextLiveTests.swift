@@ -5,6 +5,7 @@
 import Foundation
 @testable import SIGINTDecode
 import SIGINTMesh
+@testable import SIGINTOperations
 @testable import SIGINTUI
 import XCTest
 
@@ -37,7 +38,7 @@ final class KeyboardTextLiveTests: XCTestCase {
             events += pipeline.ingest(Array(iq[start ..< min(start + chunk, iq.count)]), startIndex: start / 2) ?? []
         }
         events += pipeline.finish()
-        controller.apply(events)
+        controller.runner.apply(events)
         return events
     }
 
@@ -54,7 +55,7 @@ final class KeyboardTextLiveTests: XCTestCase {
         XCTAssertEqual(controller.entries.map(\.text), lines)
         XCTAssertEqual(try XCTUnwrap(controller.entries.first).frequencyHz, listen - 1_500, accuracy: 1)
         // The same again, as a looping recording gives it.
-        controller.apply(events)
+        controller.runner.apply(events)
         XCTAssertEqual(controller.entries.map(\.text), lines)
     }
 
@@ -75,7 +76,7 @@ final class KeyboardTextLiveTests: XCTestCase {
         PSK31Modulator.add("CQ CQ de K1ABC K1ABC k", to: &iq, sampleRate: rate, offsetHz: 900, startTime: 1) { _ in 0.4 }
         MFSK16Modulator.add("CQ de K1ABC k", to: &iq, sampleRate: rate, lowestToneHz: -900, startTime: 1) { _ in 0.4 }
         func box(_ id: String, _ lo: Double, _ hi: Double) -> (DecodeOutcome, String) {
-            DecoderController.decodeBox(registry: registry, decoderID: id, samples: iq, sampleRate: rate, captureCenter: 14.07e6,
+            DecodeOnce.decodeBox(registry: registry, decoderID: id, samples: iq, sampleRate: rate, captureCenter: 14.07e6,
                                         lowerHz: 14.07e6 + lo, upperHz: 14.07e6 + hi, startTime: nil)
         }
         XCTAssertEqual(box("psk31", 870, 930).0.messages.map(\.text), ["CQ CQ de K1ABC K1ABC k"])

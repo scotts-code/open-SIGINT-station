@@ -5,6 +5,7 @@ import Foundation
 import SIGINTCore
 import SIGINTDecode
 import SIGINTMeasure
+import SIGINTOperations
 import SIGINTSources
 
 /// The result of trying one decoder on one measured signal, in words.
