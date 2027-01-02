@@ -279,6 +279,10 @@ or the RSPduo.
   the first. Frequency, mode, filter, squelch and AGC should be as saved, the
   volume unchanged, and a bar above the spectrum should say what changed. Go
   Back should undo all of it.
+- [ ] **Change on purpose:** jump to a memory and tune away. Only Return should be offered.
+  Right-click the memory, choose Edit, press Use Current Settings and then Cancel: it
+  should keep its frequency. Do it again with Save: it should have the new one. ⌘Z should
+  bring the old one back, and ⇧⌘Z the new one. Delete a memory and press ⌘Z.
 - [ ] **Step and quick buttons:** the arrows above the sidebar's tabs, and ⌃⌘↑ and ⌃⌘↓,
   should go through the chosen bank. Put a memory on quick button 1 and press ⌃⌘1.
 - [ ] **Banks:** add a bank, rename it, and put one memory in two banks. Delete the bank:

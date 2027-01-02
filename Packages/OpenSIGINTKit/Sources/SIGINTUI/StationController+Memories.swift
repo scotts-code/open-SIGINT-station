@@ -85,6 +85,21 @@ extension StationController {
         memories.draft = draft(of: saved, isEdit: true)
     }
 
+    /// Puts the present settings in an open sheet. Nothing is saved until
+    /// the user presses Save. What is ticked stays as it is.
+    func useCurrentSettings(in draft: inout MemoryDraft) {
+        guard saveMemoryRefusal == nil else { return }
+        let now = memoryOfNow()
+        draft.memory.station.frequencyHz = now.station.frequencyHz
+        draft.memory.station.mode = now.station.mode
+        draft.memory.sound = now.sound
+        draft.memory.toneSquelchHz = now.toneSquelchHz
+        draft.memory.inputName = now.inputName ?? draft.memory.inputName
+        draft.memory.sampleRate = now.sampleRate ?? draft.memory.sampleRate
+        draft.memory.gain = now.gain ?? draft.memory.gain
+        draft.memory.visibleWidthHz = now.visibleWidthHz ?? draft.memory.visibleWidthHz
+    }
+
     /// Opens the sheet for a copy of a station on a list.
     func copyToMemories(_ station: Station, from listID: UUID) {
         var memory = Memory(station: station, source: memories.book.list(listID)?.source)
@@ -142,7 +157,7 @@ extension StationController {
 
     /// Saves what the sheet holds.
     func save(_ draft: MemoryDraft) {
-        let saved = memories.change { book -> Memory in
+        let saved = memories.change(draft.isEdit ? "Edit Memory" : "Save Memory") { book -> Memory in
             var memory = draft.result
             if memory.station.name.isEmpty { memory.station.name = Self.usualName(memory.station) }
             if !draft.newBank.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { memory.banks.append(book.addBank(named: draft.newBank).id) }
@@ -486,25 +501,6 @@ extension StationController {
         if audio.mode == .analog(.nfm), audio.demod.toneSquelchHz != memory.toneSquelchHz { parts.append("tone squelch changed") }
         guard let first = parts.first else { return nil }
         return ([first.prefix(1).uppercased() + first.dropFirst()] + parts.dropFirst()).joined(separator: ", ")
-    }
-
-    /// Stores the present settings in the memory jumped to, in the parts it
-    /// holds.
-    func updateMemory() {
-        guard !memories.currentIsFromList, var memory = memories.current else { return }
-        let now = memoryOfNow()
-        memory.station.frequencyHz = now.station.frequencyHz
-        memory.station.mode = now.station.mode
-        memory.sound = now.sound
-        memory.toneSquelchHz = now.toneSquelchHz
-        if memory.inputName != nil, now.inputName != nil { memory.inputName = now.inputName }
-        if memory.sampleRate != nil, now.sampleRate != nil { memory.sampleRate = now.sampleRate }
-        if memory.gain != nil, now.gain != nil { memory.gain = now.gain }
-        if memory.visibleWidthHz != nil, now.visibleWidthHz != nil { memory.visibleWidthHz = now.visibleWidthHz }
-        guard let saved = memories.change({ $0.save(memory) }) else { return }
-        memories.before = nil
-        memories.notice = .init(title: saved.label + " " + saved.station.name, text: "Now holds \(Self.describe(saved.station)).")
-        log("Updated memory \(saved.label)")
     }
 
     // MARK: Export

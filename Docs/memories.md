@@ -48,8 +48,18 @@ sidebar's tabs.
 - A saved gain is used only on the same receiver model.
 - A decoder a memory started stops with the next jump. One you switched on
   yourself stays on.
-- When you tune away, **Return** goes back to the memory, and **Update** saves
-  the present settings in it.
+- When you tune away, **Return** goes back to the memory. Tuning never changes
+  a memory.
+
+## Change
+
+Right-click a memory and choose Edit. To give it another frequency or mode, tune
+there first, then press **Use Current Settings** in the sheet. Nothing is saved until you
+press Save.
+
+Edit > Undo (⌘Z) takes back the last change to your memories, banks or lists,
+also a deleted memory, and Redo (⇧⌘Z) makes it again. It works until you quit
+the app.
 
 ## Tone squelch
 
