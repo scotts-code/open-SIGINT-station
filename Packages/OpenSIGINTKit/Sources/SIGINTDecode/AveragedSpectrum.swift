@@ -36,4 +36,12 @@ struct AveragedSpectrum {
         guard last - first >= 4 else { return nil }
         density = (first ... last).map { spectrum[($0 + size) % size] * scale }
     }
+
+    /// Noise per hertz: what the quietest fifth of the band holds, allowing
+    /// for the spread of an average of few spectra.
+    var floor: Double {
+        let ordered = density.sorted(), k = 1 / (9 * Double(pieces))
+        let usual = pow(1 - k - 0.84 * k.squareRoot(), 3)
+        return max(ordered[ordered.count / 5] / usual, 1e-30)
+    }
 }

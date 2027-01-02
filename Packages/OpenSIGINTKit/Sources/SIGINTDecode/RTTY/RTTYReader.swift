@@ -1,6 +1,7 @@
 // open-SIGINT-station
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+import CDSPCore
 import Foundation
 
 /// One five-bit character received.
@@ -51,106 +52,60 @@ struct RTTYReader {
     let baud: Double
     /// Power of the upper and lower tone over the bit that starts at each step.
     private let upper: [Double], lower: [Double]
+    /// How far each tone is off in the bit that starts at each step, hertz.
+    private let upperDrift: [Double], lowerDrift: [Double]
     /// Evidence that the lower tone was sent, less that for the upper one.
-    private let evidence: [Double]
-    private let upperLevel: [Double], lowerLevel: [Double]
+    let evidence: [Double]
+    let upperLevel: [Double], lowerLevel: [Double]
     private let noise: Double
-    private let correction: (upper: Double, lower: Double)
+    /// Hertz to add to each tone.
+    let correction: (upper: Double, lower: Double)
 
     /// - Parameters:
     ///   - iq: interleaved samples with the tones at +/- half the shift.
     ///   - noiseDensity: noise power per hertz.
-    init?(iq: [Float], sampleRate: Double, shiftHz: Double, baud: Double, noiseDensity: Double) {
+    ///   - rounds: how often the levels are sharpened; one is enough to find a speed.
+    init?(iq: [Float], sampleRate: Double, shiftHz: Double, baud: Double, noiseDensity: Double, rounds: Int = 4) {
         self.baud = baud
         let n = iq.count / 2
         let step = sampleRate / baud / Double(Self.steps)
         let count = Int(Double(n) / step) - Self.steps
         guard count > 8 * Self.steps else { return nil }
-        /// Power over each bit, and how fast the phase turns in it (hertz).
         func tone(_ hz: Double) -> (power: [Double], drift: [Double]) {
-            var re = [Double](repeating: 0, count: n + 1), im = re
-            // The mixer turns by a fixed step, put right now and then.
-            let w = -2 * Double.pi * hz / sampleRate
-            let (dc, ds) = (cos(w), sin(w))
-            var c = 1.0, s = 0.0
-            for k in 0 ..< n {
-                if k & 1_023 == 0 { (c, s) = (cos(w * Double(k)), sin(w * Double(k))) }
-                let x = Double(iq[2 * k]), y = Double(iq[2 * k + 1])
-                re[k + 1] = re[k] + x * c - y * s
-                im[k + 1] = im[k] + x * s + y * c
-                (c, s) = (c * dc - s * ds, c * ds + s * dc)
-            }
-            func at(_ t: Double) -> (Double, Double) {
-                let i = min(n - 1, Int(t)), f = t - Double(i)
-                return (re[i] + f * (re[i + 1] - re[i]), im[i] + f * (im[i + 1] - im[i]))
-            }
-            let sums = (0 ... count + Self.steps).map { at(Double($0) * step) }
-            let scale = 1 / (step * Double(Self.steps))
             var power = [Double](repeating: 0, count: count), drift = power
-            for k in 0 ..< count {
-                let a = sums[k], m = sums[k + Self.steps / 2], b = sums[k + Self.steps]
-                let x = (b.0 - a.0) * scale, y = (b.1 - a.1) * scale
-                power[k] = x * x + y * y
-                let (x1, y1, x2, y2) = (m.0 - a.0, m.1 - a.1, b.0 - m.0, b.1 - m.1)
-                drift[k] = atan2(x1 * y2 - y1 * x2, x1 * x2 + y1 * y2) * baud / Double.pi
-            }
+            _ = dsp_fsk_tone(iq, Int32(n), sampleRate, hz, baud, step, Int32(Self.steps), Int32(count), &power, &drift)
             return (power, drift)
         }
         let (up, upDrift) = tone(shiftHz / 2), (low, lowDrift) = tone(-shiftHz / 2)
         let noise = max(noiseDensity * baud, 1e-6 * (up.reduce(0, +) + low.reduce(0, +)) / Double(count), 1e-30)
         let reach = Int(0.8 * baud * Double(Self.steps))
 
-        /// Mean of the powers with weights, over a stretch around each step.
-        func level(_ p: [Double], _ w: [Double]) -> [Double] {
-            var sum = [Double](repeating: 0, count: count + 1), weight = sum
-            for k in 0 ..< count {
-                sum[k + 1] = sum[k] + w[k] * p[k]
-                weight[k + 1] = weight[k] + w[k]
-            }
-            let mean = weight[count] > 0 ? sum[count] / weight[count] : 0
-            // A tone seldom sent keeps some of its level from elsewhere.
-            let prior = Double(2 * Self.steps)
-            return (0 ..< count).map { k in
-                let a = max(0, k - reach), b = min(count, k + reach + 1)
-                return max((sum[b] - sum[a] + prior * mean) / (weight[b] - weight[a] + prior) - noise, 1e-3 * noise)
-            }
-        }
-        /// Log-likelihood of a tone of that level against noise alone. Now and
-        /// then the tone is simply not there, as before and after a signal.
-        func likelihood(_ p: Double, _ level: Double, _ noise: Double) -> Double {
-            let x = 2 * (p * level).squareRoot() / noise
-            // ln I0(x), within 0.02.
-            let bessel = x < 3 ? log(1 + x * x / 4 * (1 + x * x / 16 * (1 + x * x / 36))) : x - 0.5 * log(2 * Double.pi * x) + 1 / (8 * x)
-            return log(exp(min(300, bessel - level / noise)) + 0.02)
-        }
-        // Start from the plain comparison; each round sharpens the levels.
-        let mean = (up.reduce(0, +), low.reduce(0, +))
-        var weight = zip(up, low).map { $0 * max(mean.1, 1e-30) > $1 * max(mean.0, 1e-30) ? 1.0 : 0.0 }
         var l = [Double](repeating: 0, count: count), a = l, b = l
-        for _ in 0 ..< 4 {
-            a = level(up, weight)
-            b = level(low, weight.map { 1 - $0 })
-            for k in 0 ..< count {
-                // Strong signals are held to a modest ratio: then a bit cut at its
-                // middle still tells more than one cut near its edge.
-                let floor = max(noise, 0.04 * (a[k] + b[k]))
-                l[k] = min(Self.limit, max(-Self.limit, likelihood(low[k], b[k], floor) - likelihood(up[k], a[k], floor)))
-                weight[k] = 1 / (1 + exp(l[k]))
-            }
-        }
+        _ = dsp_fsk_judge(up, low, Int32(count), noise, Int32(reach), Int32(Self.steps), Int32(rounds), Self.limit, &l, &a, &b)
         (upper, lower, evidence, upperLevel, lowerLevel) = (up, low, l, a, b)
         self.noise = noise
-        // Where a tone fills the whole bit its phase shows how far off it is.
-        func off(_ power: [Double], _ drift: [Double], _ level: [Double], _ sign: Double) -> Double {
+        (upperDrift, lowerDrift) = (upDrift, lowDrift)
+        correction = Self.correction(baud, l, (up, upDrift, a), (low, lowDrift, b), l.indices)
+    }
+
+    /// How far off the tones are where a tone fills the whole bit, from how its phase turns there.
+    private static func correction(_ baud: Double, _ l: [Double], _ upper: (power: [Double], drift: [Double], level: [Double]),
+                                   _ lower: (power: [Double], drift: [Double], level: [Double]), _ places: some Sequence<Int>) -> (upper: Double, lower: Double) {
+        func off(_ tone: (power: [Double], drift: [Double], level: [Double]), _ sign: Double) -> Double {
             var x = 0.0, y = 0.0
-            for k in 0 ..< count where sign * l[k] > 3 && power[k] > 0.8 * level[k] {
-                let angle = 2 * Double.pi * drift[k] / (2 * baud)
-                x += power[k] * cos(angle)
-                y += power[k] * sin(angle)
+            for k in places where sign * l[k] > 3 && tone.power[k] > 0.8 * tone.level[k] {
+                let angle = 2 * Double.pi * tone.drift[k] / (2 * baud)
+                x += tone.power[k] * cos(angle)
+                y += tone.power[k] * sin(angle)
             }
             return atan2(y, x) / (2 * Double.pi) * 2 * baud
         }
-        correction = (off(up, upDrift, a, -1), off(low, lowDrift, b, 1))
+        return (off(upper, -1), off(lower, 1))
+    }
+
+    /// The same, from the bits that start at some steps.
+    func correction(_ places: [Int]) -> (upper: Double, lower: Double) {
+        Self.correction(baud, evidence, (upper, upperDrift, upperLevel), (lower, lowerDrift, lowerLevel), places)
     }
 
     /// How much farther apart the tones are than `shiftHz` said, hertz.
@@ -158,10 +113,18 @@ struct RTTYReader {
 
     /// How the two tones share the time any is there: the part with only
     /// one, the part with the upper one, and the mean evidence.
-    func sharing() -> (single: Double, upper: Double, strength: Double) {
+    func sharing(_ chosen: [Int]? = nil) -> (single: Double, upper: Double, strength: Double) {
         var some = 0.0, one = 0.0, up = 0.0, strength = 0.0
-        for k in evidence.indices {
-            let u = upper[k] / max(upperLevel[k], 1e-30), l = lower[k] / max(lowerLevel[k], 1e-30)
+        let places = chosen ?? Array(evidence.indices)
+        // Around a short burst the levels hold much that is only noise.
+        var least = (upper: 1e-30, lower: 1e-30)
+        if let chosen {
+            let up = chosen.filter { evidence[$0] < 0 }, low = chosen.filter { evidence[$0] > 0 }
+            least.upper = max(1e-30, 0.5 * up.reduce(0) { $0 + upper[$1] } / Double(max(1, up.count)))
+            least.lower = max(1e-30, 0.5 * low.reduce(0) { $0 + lower[$1] } / Double(max(1, low.count)))
+        }
+        for k in places {
+            let u = upper[k] / max(upperLevel[k], least.upper), l = lower[k] / max(lowerLevel[k], least.lower)
             guard max(u, l) > 0.2 else { continue }
             some += 1
             if min(u, l) < 0.4 { one += 1 }
@@ -169,8 +132,25 @@ struct RTTYReader {
             strength += abs(evidence[k])
         }
         // A tone that comes and goes by itself is not half of a pair.
-        guard some > 0.5 * Double(evidence.count) else { return (0, 0, 0) }
+        guard some > 0.5 * Double(places.count) else { return (0, 0, 0) }
         return (one / some, up / some, strength / some)
+    }
+
+    /// How the powers of the two tones go together in the bits that start at
+    /// some steps, -1 to 1. In one signal a tone is sent when the other is
+    /// not, which is near -1; two signals beside each other are near 0.
+    func together(_ places: [Int]) -> Double {
+        var x = 0.0, y = 0.0, xx = 0.0, yy = 0.0, xy = 0.0
+        for k in places {
+            let u = min(1.5, upper[k] / max(upperLevel[k], 1e-30)), l = min(1.5, lower[k] / max(lowerLevel[k], 1e-30))
+            x += u
+            y += l
+            xx += u * u
+            yy += l * l
+            xy += u * l
+        }
+        let n = Double(max(1, places.count)), a = xx / n - x / n * x / n, b = yy / n - y / n * y / n
+        return a > 0 && b > 0 ? (xy / n - x / n * y / n) / (a * b).squareRoot() : 0
     }
 
     /// The best reading with the mark tone the upper or the lower one, over the usual stop lengths.
