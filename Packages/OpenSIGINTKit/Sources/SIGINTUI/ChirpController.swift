@@ -431,10 +431,7 @@ actor ChirpEngine {
 
     /// The tuning now, and the index after the newest sample.
     private static func newest(_ capture: SourceEngine, channel: Int) -> (end: Int, center: Double, rate: Double)? {
-        guard let ring = capture.ring(channel: channel) else { return nil }
-        let end = ring.indexRange.upperBound
-        guard let segment = ring.segment(at: end - 1), let center = segment.centerFrequency, segment.sampleRate > 0 else { return nil }
-        return (end, center, segment.sampleRate)
+        capture.tuning(channel: channel).map { ($0.range.upperBound, $0.centerFrequency, $0.sampleRate) }
     }
 
     private func time(_ sample: Double) -> Double { (origins.min() ?? 0) + sample / (finder?.sampleRate ?? 1) }

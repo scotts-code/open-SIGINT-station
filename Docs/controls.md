@@ -31,11 +31,11 @@ sidebar's View tab, under Spectrum > Band plan bars. The last one, the Memory ba
 is described in [Memories](memories.md).
 
 - **Band names** says what a stretch is used for, such as 2 meter amateur.
-- **Expected modes** says what is usual there: CW, data, SSB, FM. The color
+- **Expected modes** says what is usual there: CW, data, LSB or USB voice, AM, FM. The color
   shows the kind of signal. A solid white line is where the FCC's amateur
   rules change, and a dotted edge is a voluntary band plan.
 - **Channels** marks single frequencies such as FT8 or a calling frequency,
-  and every channel of CB, FRS, GMRS, MURS, marine, weather radio and TV. Only the
+  and the oceanic air route frequencies, and every channel of CB, FRS, GMRS, MURS, marine, weather radio and TV. Only the
   best known have names; numbers appear for all when you zoom in. The bar
   shows only when the receiver's span has channels.
 - **Mine** holds everything you added or imported in the Band Plan window, so
@@ -79,11 +79,11 @@ Listen Zoom. With no decoder running it is one line.
   their tab then says what they need.
 - Each running decoder has a tab. Its dot is filled while the decoder reads a signal,
   and a triangle means it cannot read where the receiver is now.
-- Under the tabs are the exact band and what the decoder is doing, then its text, oldest at the
-  top. It stays at the newest line unless you scroll up. CW, RTTY, PSK31 and MFSK16 flow as one text, with a
-  new heading after a minute's pause or a move of 100 Hz or more.
+- Under the tabs are the exact band and what the decoder is doing, then its text, newest at the
+  top. Scroll down to read older lines and the text stands still; **Show 3 New** goes back to the top. CW, RTTY, PSK31 and MFSK16 flow as one text, with a
+  new heading after a minute's pause or a move of 100 Hz or more. Their newest line is at the top too.
 - **Listen Here** tunes Listen to the decoder's frequency, **Copy Text** copies the text
-  with its times, **Show in Window** opens the Decoders window, and **Stop** ends the decoder.
+  with its times, oldest first, **Show in Window** opens the Decoders window, and **Stop** ends the decoder.
 - Drag the panel's top edge to change its height; double-click the edge for the default
   height. The disclosure triangle folds it to its tabs. View > Decode Panel hides it.
   Decoding goes on in both cases.
@@ -198,13 +198,21 @@ and the main waterfall use the same time.
 
 The bar at the bottom plays and pauses (Space) and has a slider for the place
 in the recording. Beside it are when that part was recorded and the time
-played. While you drag the slider, it says how far back or ahead you are going
-and to what time; the recording moves when you let go.
+played. It works like a video player's: while you drag the slider, the
+waterfall and the spectrum show the place it is at, and the text says how far
+back or ahead you are going and to what time. Let go, and the recording carries
+on from there: playing if it was playing, or paused on the new picture until
+you press play.
 
-On the waterfall, new lines still come in at the top. A dotted line marks where
-you moved the recording, and where it started over by itself: the times don't
-carry on across it. A recording that doesn't say when it was made shows the
-time from its start instead.
+In a very wide recording, or with a large FFT, the picture can look rougher
+while you drag. It sharpens when the slider rests or you let go.
+
+New lines come in at the top. A dotted line on the waterfall marks where the
+part you moved to begins, and where the recording started over by itself: the
+times don't carry on across it. A part you moved to shows its picture, but it
+has no raw signal until it is played, so to analyze something there, move the
+slider to just before it and play. A recording that doesn't say when it was
+made shows the time from its start instead.
 
 ## The Inspector's waterfall
 
@@ -304,6 +312,13 @@ only for that: a box on the waterfall has limits of its own.
 - **Set it:** ⇧-drag on the spectrum, or use Analysis in the
   sidebar's Signals tab. To take over a box's limits, choose Use as Analysis Band in the
   box's tool bar.
+- **Type it:** the same section has the band's edges (From, to), its Center, and
+  its Width, a slider with a number field like the Listen filter's. Change any
+  one and the others follow. An edge leaves the other edge alone, unless you
+  type it past that edge: then the whole band moves and keeps its width. The
+  center keeps the width, and the width keeps the center. Edges and center are
+  in MHz; a width takes `25k` or `1.2M`, and a number alone is in Hz. Typing in
+  the empty fields turns Auto off.
 - **Move a line:** ⇧-drag it on the spectrum, where it has a grip at the top.
   On the waterfall a ⇧-drag always draws a box, also over a line.
 - **Remove it:** ✕ beside its name, Analysis > Remove Analysis Band, or the
