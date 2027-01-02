@@ -1247,6 +1247,26 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 
 **Report:** how the audio sounds in each mode; clicks, dropouts or lag.
 
+### C2s. S meter
+
+- [ ] Listen to a steady signal (WWV in AM). The Listen section shows its S
+  value, dBm and SNR, and the Listen Zoom line shows the same in short.
+  Nothing should jump sideways while the numbers change.
+- [ ] Turn the IF gain down by 10 dB, then back up. The reading should settle
+  within about 2 dB of where it was.
+- [ ] Change the LNA state by one step. Write down the reading before and
+  after: without a calibration it can move by several dB ("about").
+- [ ] Turn Receiver AGC on. The reading should stay near the same value.
+- [ ] Tune to an empty frequency: dashes in front of "dB SNR".
+- [ ] Turn Squelch on and drag the pointer under the bar above and below the
+  signal. The bar goes gray and the sound stops, then comes back. Change the
+  gain: the pointer stays and the squelch still opens at the same place.
+- [ ] Make the window narrow: the small meter leaves the Listen Zoom line
+  before any button does.
+- [ ] Look at it in light and dark appearance.
+
+**Report:** the readings at each gain, and anything cut off or moving.
+
 ### C2x. Listen, Play and access tone in the Inspector
 
 - [ ] Draw a box around an FM broadcast station, open its Inspector and

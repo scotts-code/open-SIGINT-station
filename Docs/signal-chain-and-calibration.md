@@ -161,6 +161,35 @@ gives about 8 Hz; a locked GPSDO brings it to well under a millihertz. This
 is the limit on telling transmitters apart by frequency offset in the carrier
 inventory. Carriers in the same capture share the error, so it cancels there.
 
+## Levels for the S meter
+
+Listen's S meter has to keep its reading when the gain changes, so it goes
+further than the other readouts, which show dBm only at the exact settings
+of a calibration. It takes the first of these that it can:
+
+1. A level calibration for these very settings.
+2. A calibration that differs only in LNA state and IF gain, moved by the
+   RSPduo's nominal gain steps and the IF gain reduction in force (the one
+   Receiver AGC reports, when it is on). With the same LNA state, an IF gain
+   within 10 dB and a frequency the calibration covers, it counts as
+   calibrated. Otherwise the meter says "about".
+3. Typical figures: the SDRplay API reports the gain from the input to the
+   samples, and full scale at the converter is a 1.5 V peak sine into 50
+   ohms, so 0 dBFS = 13.5 dBm − gain. This was worked out by SDRplay users
+   ([forum](https://www.sdrplay.com/community/viewtopic.php?p=11532)), is not
+   an SDRplay specification, and can be several dB off at some LNA states.
+   On the Hi-Z input, which isn't 50 ohms, it is rougher still. The meter
+   says "about".
+
+With none of these it shows dBFS. The chain, the antenna's match and the
+measured passband count as they do elsewhere, at the plane chosen under
+Measured Levels.
+
+The noise in the filter comes from the spectrum beside it: the level that
+30% of the bins stay under, corrected to the mean of white noise and scaled
+to the filter's width. Stations next door therefore don't count, unless they
+fill most of the neighborhood.
+
 ## Level calibration tiers
 
 A level calibration (`LevelCalibration`) gives the power, in dBm, that reads

@@ -81,6 +81,7 @@ typedef enum {
     OSS_SDRPLAY_EVENT_GAIN_CHANGED = 2,      // value: new gain reduction in dB
     OSS_SDRPLAY_EVENT_DEVICE_REMOVED = 3,
     OSS_SDRPLAY_EVENT_DEVICE_FAILURE = 4,
+    OSS_SDRPLAY_EVENT_SYSTEM_GAIN = 5,       // value: gain from the input to the samples, hundredths of a dB
 } oss_sdrplay_event;
 
 typedef void (*oss_sdrplay_event_fn)(void *context, oss_sdrplay_event event, int channel, int value);

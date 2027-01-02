@@ -99,7 +99,7 @@ extension StationController {
         }
         let demod = audio.demod
         session.listen = AnalysisSession.Listen(mode: audio.mode.id, vfoHz: demod.vfoFrequency, filterHz: demod.bandwidth,
-                                                squelchDB: demod.squelchDB, agc: demod.agc.rawValue, toneSquelchHz: demod.toneSquelchHz)
+                                                squelchDB: effectiveSquelchDB, agc: demod.agc.rawValue, toneSquelchHz: demod.toneSquelchHz)
         session.inspectors = inspectors.map {
             AnalysisSession.Inspector(span: AnalysisSession.Span($0.band), followsAnalysisBand: $0.followsAnalysisBand,
                                       fftSize: $0.fftSize, tab: $0.tab.rawValue, wasRegion: $0.source == .region)

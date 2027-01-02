@@ -48,7 +48,7 @@ extension StationController {
     func memoryOfNow(name: String = "") -> Memory {
         let demod = audio.demod
         var memory = Memory(station: Station(name: name, frequencyHz: demod.vfoFrequency, mode: audio.mode.id))
-        memory.sound = .init(filterHz: demod.bandwidth, squelchDB: demod.squelchDB, agc: demod.agc.rawValue)
+        memory.sound = .init(filterHz: demod.bandwidth, squelchDB: effectiveSquelchDB, agc: demod.agc.rawValue)
         if audio.mode == .analog(.nfm) { memory.toneSquelchHz = demod.toneSquelchHz }
         if receiver != nil, let settings = displayedSettings {
             memory.inputName = settings.inputName ?? activeProfile?.inputs.first?.name
@@ -70,6 +70,7 @@ extension StationController {
     /// Opens the Save Memory sheet with the present settings.
     func newMemory() {
         guard saveMemoryRefusal == nil else { return }
+        settleSquelch()
         let now = memoryOfNow()
         let running = MemoryDecoder.allCases.first { decoders.settings[keyPath: $0.path] }
         var banks: Set<UUID> = []
