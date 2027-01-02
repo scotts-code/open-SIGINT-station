@@ -305,7 +305,7 @@ pattern. It gives no text, and it never decrypts anything. It is written for thi
 | Frame sync of POCSAG or FLEX | Pager. Paging messages are private: the bits are not shown | Published formats |
 
 Bits are 1 for the upper tone, 0 for the lower one and ? where fading or noise hides it,
-32 to a line, or in whole frames when the frame is known. RTTY text is pointed to the RTTY decoder.
+32 to a line, or in whole frames when the frame is known. "SNR" is in 2500 Hz, as for RTTY. RTTY text is pointed to the RTTY decoder.
 
 It reads 20 to 20,000 baud, shifts from 40 Hz, and needs at least 60 bits. KW-46 needs about 15 s
 of a good signal, more of a weak one. On synthetic signals from 85 Hz shift at 50 baud to
