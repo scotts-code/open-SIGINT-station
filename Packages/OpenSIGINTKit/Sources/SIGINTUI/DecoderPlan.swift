@@ -26,6 +26,8 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
     public var adsbLive = false
     /// Radioteletype in the Listen filter as text, continuously.
     public var rttyLive = false
+    /// Shift, speed and bits of any two-tone signal in the Listen filter, continuously.
+    public var fskLive = false
     /// Speed, shift and sense for radioteletype, live and in a box.
     public var rtty = RTTYChoice()
     /// PSK31 in the Listen filter as text, continuously.
@@ -91,6 +93,7 @@ public struct DecoderSettings: Codable, Equatable, Sendable {
         cwLive = try c.decodeIfPresent(Bool.self, forKey: .cwLive) ?? d.cwLive
         adsbLive = try c.decodeIfPresent(Bool.self, forKey: .adsbLive) ?? d.adsbLive
         rttyLive = try c.decodeIfPresent(Bool.self, forKey: .rttyLive) ?? d.rttyLive
+        fskLive = try c.decodeIfPresent(Bool.self, forKey: .fskLive) ?? d.fskLive
         psk31Live = try c.decodeIfPresent(Bool.self, forKey: .psk31Live) ?? d.psk31Live
         mfsk16Live = try c.decodeIfPresent(Bool.self, forKey: .mfsk16Live) ?? d.mfsk16Live
         aprsLive = try c.decodeIfPresent(Bool.self, forKey: .aprsLive) ?? d.aprsLive
@@ -214,13 +217,21 @@ public enum DecoderFrequencies {
         textBand(filter: filter, least: max(600, (shiftHz ?? 0) + 350))
     }
 
+    /// The band searched for any two-tone signal. Wider than a voice channel,
+    /// because the tones may be several kilohertz apart.
+    public static func fskBand(filter: ClosedRange<Double>) -> ClosedRange<Double> {
+        textBand(filter: filter, least: 1_500, most: fskMostHz)
+    }
+
+    /// The widest band searched for two-tone signals while receiving: one narrow FM channel.
+    public static let fskMostHz = 16_000.0
+
     /// Least width searched for PSK31 and MFSK16: the signal, and noise beside it.
     public static let psk31LeastHz = 200.0, mfsk16LeastHz = 500.0
 
     /// The Listen filter, from the Listen frequency, but at least `least`
-    /// and at most a voice channel wide.
-    public static func textBand(filter: ClosedRange<Double>, least: Double) -> ClosedRange<Double> {
-        let most = 3_000.0
+    /// and at most `most` wide, which is a voice channel.
+    public static func textBand(filter: ClosedRange<Double>, least: Double, most: Double = 3_000) -> ClosedRange<Double> {
         let center = (filter.lowerBound + filter.upperBound) / 2
         let half = min(max(filter.upperBound - filter.lowerBound, least), most) / 2
         return (center - half) ... (center + half)
@@ -481,6 +492,22 @@ public struct DecoderPlan: Equatable, Sendable {
                                            timing: .continuous(longest: 2, preamble: 8), keepSeconds: 16))
             }
         }
+        if settings.fskLive, let spot = place("fsk", "FSK", mostHz: DecoderFrequencies.fskMostHz) {
+            let f = spot.hertz, band = DecoderFrequencies.fskBand(filter: spot.filter)
+            let lo = f + band.lowerBound, hi = f + band.upperBound
+            let label = "FSK " + FrequencyLabel.mhz(f)
+            if !inside(lo, hi) {
+                noteOutside(label, "fsk")
+            } else if allowed(FSKDecoder.liveID, label, lo, hi) {
+                // Each window takes in what came before, because slow signals
+                // and sync patterns need many seconds; the decoder lists each bit once.
+                let every = 5.0
+                plan.jobs.append(DecodeJob(id: "fsk@\(Int(f))", decoderID: FSKDecoder.liveID, label: label, lowerHz: lo, upperHz: hi,
+                                           tapCenterHz: (lo + hi) / 2, tapBandwidthHz: hi - lo, decimation: autoDecimation(hi - lo),
+                                           timing: .continuous(longest: 0, preamble: 0), keepSeconds: FSKDecoder.liveSeconds + 2 * every,
+                                           lookback: FSKDecoder.liveSeconds - every, every: every))
+            }
+        }
         // Characters are followed for 8 s before the newest ones, to know the
         // signal well.
         for (on, name, id, least, tail) in [
@@ -729,13 +756,14 @@ struct PresetMeshtasticDecoder: SignalDecoder {
 }
 
 extension DecoderRegistry {
-    /// FT8, FT4, WSPR, ALE addresses, D-STAR, Morse, radioteletype, PSK31, MFSK16, APRS, SSTV, SELCAL, ADS-B and Meshtastic (every preset, with the
+    /// FT8, FT4, WSPR, ALE addresses, D-STAR, Morse, radioteletype, any two-tone FSK, PSK31, MFSK16, APRS, SSTV, SELCAL, ADS-B and Meshtastic (every preset, with the
     /// user's keyring), and the checks for ALE and MIL-STD-188-110A, behind one privacy policy.
     static func station(policy: PrivacyPolicy = .usDefault, keyring: MeshtasticKeyring, marsAndCAP: Bool = false,
                         rtty: RTTYChoice = RTTYChoice()) -> DecoderRegistry {
         var registry = DecoderRegistry(policy: policy, decoders: [FT8Decoder(), FT4Decoder(), WSPRDecoder(), ALEDecoder(), DStarDecoder(marsAndCAP: marsAndCAP),
                                                                            CWDecoder(), CWDecoder(byCharacter: true), ADSBDecoder(),
                                                                            RTTYDecoder(choice: rtty), RTTYDecoder(byCharacter: true, choice: rtty),
+                                                                           FSKDecoder(), FSKDecoder(live: true),
                                                                            PSK31Decoder(), PSK31Decoder(byCharacter: true),
                                                                            MFSK16Decoder(), MFSK16Decoder(byCharacter: true),
                                                                            APRSDecoder(), SSTVDecoder(), SSTVDecoder(live: true), SELCALDecoder()],

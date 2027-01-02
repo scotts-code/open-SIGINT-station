@@ -88,7 +88,7 @@ struct FSKReader {
         // Several pairs of peaks may belong to one signal, or to none: the
         // pair that changes tone to the clearest clock is the real one.
         var clocked: [(pair: Pair, line: FSKClock.Line)] = []
-        for pair in pairs().prefix(16) {
+        for pair in pairs().prefix(limit == 1 ? 10 : 16) {
             // Nothing weaker is the real one where a clear clock was found.
             if clocked.contains(where: { $0.line.strength > 300 && $0.pair.power > 3 * pair.power && $0.pair.lower < pair.upper && $0.pair.upper > pair.lower }) { continue }
             if let line = clock(pair) { clocked.append((pair, line)) }

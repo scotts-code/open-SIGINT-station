@@ -24,9 +24,9 @@ public struct FSKDecoder: SignalDecoder {
     /// Most signals read at once, clearest first.
     static let maximumSignals = 4
     /// Lines of bits in one message, and messages of bits for one signal.
-    static let linesInMessage = 8, mostMessages = 25
+    static let linesInMessage = 16, mostMessages = 25
     /// Groups of bits in a line, when no frame is known.
-    static let bitsInLine = 64
+    static let bitsInLine = 32
 
     /// - Parameter live: reads the clearest signal only, and goes on where
     ///   the window before ended.
@@ -38,6 +38,9 @@ public struct FSKDecoder: SignalDecoder {
         )
     }
 
+    /// Whether a live decoder found a signal in its last window.
+    public static func isFollowing(_ memory: DecoderMemory) -> Bool { (memory.state as? Following)?.reading != nil }
+
     /// What a live decoder keeps from one window to the next.
     private final class Following {
         var reading: FSKReading?
@@ -46,7 +49,7 @@ public struct FSKDecoder: SignalDecoder {
         /// Seconds of signal the search that found it had.
         var searched = 0.0
         /// The signal as last described.
-        var told = ""
+        var told: (centerHz: Double, shiftHz: Double, what: String)?
         var found: FSKProtocol?
         /// End of the last bit listed, seconds since 1970.
         var listedTo = -Double.infinity
@@ -63,7 +66,8 @@ public struct FSKDecoder: SignalDecoder {
         }
         let following = input.memory?.state as? Following ?? Following()
         var input = input
-        let most = Int(Self.searchSeconds * input.block.sampleRate), extra = input.block.count - most
+        // Less of a wide band, which holds more to search.
+        let most = Int(max(8, min(Self.searchSeconds, 250_000 / input.block.sampleRate)) * input.block.sampleRate), extra = input.block.count - most
         if following.reading == nil, extra > 0 {
             // While there is nothing to follow, the newest signal will do.
             input.block.samples.removeFirst(2 * extra)
@@ -89,9 +93,10 @@ public struct FSKDecoder: SignalDecoder {
         if found.name == nil, let before = following.found { found.structure.found = before }
         following.found = found.structure.found
         var out: [DecodedMessage] = []
-        let told = "\(Int(((reading.centerHz + fc) / 50).rounded())) " + key(reading, found)
-        if told != following.told || !isSame {
-            following.told = told
+        let now = (centerHz: reading.centerHz + fc, shiftHz: reading.shiftHz, what: Self.speed(reading.baud) + " " + (found.name ?? ""))
+        let isTold = following.told.map { $0.what == now.what && abs($0.centerHz - now.centerHz) < 50 && abs($0.shiftHz - now.shiftHz) < 0.03 * now.shiftHz } ?? false
+        if !isTold || !isSame {
+            following.told = now
             out.append(summary(reading, found, fc))
         }
         if found.showsBits {
@@ -139,15 +144,16 @@ public struct FSKDecoder: SignalDecoder {
         return shown == shown.rounded() ? String(Int(shown)) : String(format: shown < 100 ? "%.2f" : "%.1f", shown)
     }
 
+    /// Shifts in common use, hertz.
+    private static let usualShifts = [85.0, 170, 200, 400, 425, 450, 850]
+
+    /// A usual shift when it is as good as that, or the one measured.
+    static func shift(_ hz: Double) -> Double { usualShifts.first { abs($0 - hz) < max(1, 0.004 * $0) } ?? hz.rounded() }
+
     private static func hertz(_ hz: Double) -> String { hz < 10_000 ? "\(Int(hz.rounded())) Hz" : String(format: "%.1f kHz", hz / 1_000) }
 
-    /// Tells whether a signal is still the one described.
-    private func key(_ reading: FSKReading, _ found: Finding) -> String {
-        [String(Int((reading.shiftHz / 10).rounded())), Self.speed(reading.baud), found.name ?? ""].joined(separator: " ")
-    }
-
     private func fields(_ reading: FSKReading, _ found: FSKStructure, kind: String) -> [String: String] {
-        var out = ["kind": kind, "modulation": "FSK", "order": "2", "shift": String(format: "%.0f", reading.shiftHz),
+        var out = ["kind": kind, "modulation": "FSK", "order": "2", "shift": String(format: "%.0f", Self.shift(reading.shiftHz)),
                    "baud": Self.speed(reading.clockBaud ?? reading.baud)]
         if reading.clockBaud != nil { out["dataBaud"] = Self.speed(reading.baud) }
         if let found = found.found { out["protocol"] = found.rawValue }
@@ -158,7 +164,7 @@ public struct FSKDecoder: SignalDecoder {
         let structure = found.structure
         var all = fields(reading, structure, kind: "summary")
         if let baud = found.teletypeBaud { all["baud"] = baud }
-        var text = "2-tone FSK, " + Self.hertz(reading.shiftHz) + " shift, " + (all["baud"] ?? "") + " baud"
+        var text = "2-tone FSK, " + Self.hertz(Self.shift(reading.shiftHz)) + " shift, " + (all["baud"] ?? "") + " baud"
         if let data = all["dataBaud"] { text += " carrying \(data) baud data" }
         if found.teletypeBaud != nil {
             all["protocol"] = "rtty"
@@ -210,8 +216,12 @@ public struct FSKDecoder: SignalDecoder {
             let part = shown[i ..< min(i + Self.linesInMessage, shown.count)]
             var text = part.map(\.text).joined(separator: "\n")
             if missing > 0, i + Self.linesInMessage >= shown.count { text += "\n(\(missing * length) more bits are not listed)" }
+            var fields = fields(reading, structure, kind: "bits")
+            let bits = part.reduce(0) { $0 + $1.text.filter { $0 != " " }.count }
+            // Length in seconds, as other live text has it.
+            fields["end"] = String(Double(bits) / reading.baud)
             out.append(DecodedMessage(decoderID: descriptor.id, timeOffset: reading.time(ofBit: part[part.startIndex].start),
-                                      frequencyHz: fc + reading.centerHz, snrDB: reading.snrDB, text: text, fields: fields(reading, structure, kind: "bits")))
+                                      frequencyHz: fc + reading.centerHz, snrDB: reading.snrDB, text: text, fields: fields))
         }
         return (out, reading.time(ofBit: place))
     }
