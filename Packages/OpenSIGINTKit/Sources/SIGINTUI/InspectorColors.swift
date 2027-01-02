@@ -57,6 +57,9 @@ public struct WaterfallLook: Sendable, Equatable {
     /// Takes each frequency's usual level away (see `NoiseLeveling`).
     public var levelsNoise = false
     public var shape = PictureShape.asOnWaterfall
+    /// Lines at round times and frequencies over the picture.
+    public var showsGrid = false
+    public var scales = PictureScales.actual
 
     public init(colorMap: ColorMap? = nil, smoothing: WaterfallSmoothing = .off, levelsNoise: Bool = false,
                 shape: PictureShape = .asOnWaterfall) {
@@ -172,7 +175,7 @@ struct InspectorColorControls: View {
         .help(smoothingHelp)
         Toggle("Level noise", isOn: $inspector.look.levelsNoise)
             .help("Makes the background equally bright at every frequency, so steady lines don't use up the colors. A signal that is on for more than about three quarters of the box's time fades too: draw the box with some time before and after a burst. It changes the picture only, not the measurements.")
-        ColorSettingsButton(settings: .inspector(inspector, station: station))
+        ColorSettingsRow(settings: .inspector(inspector, station: station))
     }
 
     @ViewBuilder private var shapePicker: some View {
@@ -188,7 +191,7 @@ struct InspectorColorControls: View {
     private var smoothingHelp: String {
         let text = "Averages neighboring frequencies and times, so a faint signal wider and longer than the averaged patch stands out from the noise. Narrow lines and short clicks blur. It changes the picture only, not the measurements."
         guard inspector.look.smoothing != .off, inspector.lineInterval > 0 else { return text }
-        let size = inspector.look.smoothing.size(bandwidth: inspector.bandwidth, lineInterval: inspector.lineInterval, rows: inspector.lines.count)
+        let size = inspector.look.smoothing.size(bandwidth: inspector.pictureBand.upperBound - inspector.pictureBand.lowerBound, lineInterval: inspector.lineInterval, rows: inspector.lines.count)
         return text + " Patch now: \(FrequencyFormatting.string(hertz: size.hertz, decimals: 0)) by \(HistoryFormat.seconds(size.seconds))."
     }
 }

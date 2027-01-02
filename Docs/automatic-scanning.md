@@ -137,6 +137,11 @@ the end decision), `ScanScheduler` (settling, dwell, sweep order,
 revisits, passes, pause), `ScanSurvey` and `ScanSurveyGrid` (stitching, hits,
 band summaries, saved records) and `ScanNoiseComparison` (a band floor
 against SIGINTProfiles' `NoiseEnvironment`, the P.372 table).
-`StationController+Scan` drives the receiver and `ScanViews` is the menu
-items and window. Tests: `Tests/SIGINTScanTests` (synthetic bands) and
-`Tests/SIGINTUITests/ScanControllerTests` (the simulated receiver).
+`ScanRunner` (SIGINTOperations) runs a scan: it feeds the scheduler each
+spectrum line, keeps the results and saves them (`ScanStore`). It needs no
+window. What it wants of the receiver it asks of a `ScanStation`, which
+`StationController+Scan` answers in the app. `ScanViews` is the menu items
+and window. Tests: `Tests/SIGINTScanTests` (synthetic bands),
+`Tests/SIGINTOperationsTests/ScanRunnerTests` (a stand-in station and its
+own clock) and `Tests/SIGINTUITests/ScanControllerTests` (the simulated
+receiver).

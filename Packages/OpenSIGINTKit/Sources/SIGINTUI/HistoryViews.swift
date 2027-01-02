@@ -127,7 +127,7 @@ struct WaterfallSection: View {
     }
 
     @ViewBuilder private var lookRows: some View {
-        ColorSettingsButton(settings: .main(controller))
+        ColorSettingsRow(settings: .main(controller))
         NumberSlider(title: "Lines/s", value: $controller.waterfall.rowsPerSecond, range: 5 ... 60, step: 1,
                      help: "Waterfall lines per second. Faster shows short bursts in more detail but scrolls history off sooner.")
     }

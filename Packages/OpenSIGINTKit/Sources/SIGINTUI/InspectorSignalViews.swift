@@ -84,11 +84,13 @@ enum SignalMarks {
         }
     }
 
-    /// - Parameter duration: seconds the picture spans, top (end) to bottom (start).
+    /// - Parameter time: the picture's times, seconds from the box's start;
+    ///   the latest is at the top.
     static func drawWaterfall(_ context: GraphicsContext, size: CGSize, signals: [MeasuredSignal], band: ClosedRange<Double>,
-                              duration: Double, highlighted: Int?) {
-        guard duration > 0 else { return }
-        func y(_ t: Double) -> CGFloat { CGFloat(1 - t / duration) * size.height }
+                              time: ClosedRange<Double>, highlighted: Int?) {
+        let span = time.upperBound - time.lowerBound
+        guard span > 0 else { return }
+        func y(_ t: Double) -> CGFloat { CGFloat((time.upperBound - t) / span) * size.height }
         for signal in signals {
             let (a, b) = columns(signal, band: band, width: size.width)
             let color = SignalPalette.color(for: signal.id)
@@ -379,13 +381,11 @@ struct SlicePanel: View {
     let slice: WaterfallSlice
 
     var body: some View {
-        let lines = inspector.lines
-        let band = inspector.shownBand
-        let duration = inspector.extract?.duration ?? 0
+        let (lines, band, time, slice) = inspector.picture(for: self.slice)
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Slice").font(.headline)
-                Text(readout(band: band, duration: duration, lines: lines)).font(.caption).monospacedDigit()
+                Text(readout(slice, band: band, time: time, lines: lines)).font(.caption).monospacedDigit()
                     .foregroundStyle(.secondary)
                 Spacer()
                 if !slice.isPoint {
@@ -399,7 +399,7 @@ struct SlicePanel: View {
             if slice.isPoint {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Across the band at " + timeText(slice.y0, duration: duration)).font(.caption)
+                        Text("Across the band at " + timeText(slice.y0, time)).font(.caption)
                         SliceProfilePlot(values: InspectorMath.across(lines, y: slice.y0),
                                          leading: FrequencyFormatting.string(hertz: band.lowerBound, decimals: 4),
                                          trailing: FrequencyFormatting.string(hertz: band.upperBound, decimals: 4),
@@ -408,7 +408,7 @@ struct SlicePanel: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Over time at " + frequencyText(slice.x0, band: band)).font(.caption)
                         SliceProfilePlot(values: InspectorMath.down(lines, x: slice.x0),
-                                         leading: "0 s", trailing: HistoryFormat.seconds(duration),
+                                         leading: timeText(1, time), trailing: timeText(0, time),
                                          mark: 1 - slice.y0)
                     }
                 }
@@ -433,14 +433,16 @@ struct SlicePanel: View {
         FrequencyFormatting.string(hertz: band.lowerBound + x * (band.upperBound - band.lowerBound), decimals: 4)
     }
 
-    private func timeText(_ y: Double, duration: Double) -> String {
-        String(format: "%.3f s", (1 - y) * duration)
+    private func timeText(_ y: Double, _ time: ClosedRange<Double>) -> String {
+        // Finer when the picture spans less.
+        let span = time.upperBound - time.lowerBound
+        return String(format: span < 0.1 ? "%.6f s" : "%.3f s", time.upperBound - y * span)
     }
 
-    private func readout(band: ClosedRange<Double>, duration: Double, lines: [[Float]]) -> String {
+    private func readout(_ slice: WaterfallSlice, band: ClosedRange<Double>, time: ClosedRange<Double>, lines: [[Float]]) -> String {
         if slice.isPoint {
             let row = InspectorMath.across(lines, y: slice.y0)
-            var text = frequencyText(slice.x0, band: band) + " at " + timeText(slice.y0, duration: duration)
+            var text = frequencyText(slice.x0, band: band) + " at " + timeText(slice.y0, time)
             if !row.isEmpty {
                 let column = min(max(Int(slice.x0 * Double(row.count)), 0), row.count - 1)
                 text += String(format: ": %.1f dBFS", row[column])
@@ -449,9 +451,10 @@ struct SlicePanel: View {
         }
         let f0 = band.lowerBound + slice.x0 * (band.upperBound - band.lowerBound)
         let f1 = band.lowerBound + slice.x1 * (band.upperBound - band.lowerBound)
-        let t0 = (1 - slice.y0) * duration, t1 = (1 - slice.y1) * duration
-        let from = frequencyText(slice.x0, band: band), fromTime = timeText(slice.y0, duration: duration)
-        let to = frequencyText(slice.x1, band: band), toTime = timeText(slice.y1, duration: duration)
+        let span = time.upperBound - time.lowerBound
+        let t0 = time.upperBound - slice.y0 * span, t1 = time.upperBound - slice.y1 * span
+        let from = frequencyText(slice.x0, band: band), fromTime = timeText(slice.y0, time)
+        let to = frequencyText(slice.x1, band: band), toTime = timeText(slice.y1, time)
         var text = "\(from) at \(fromTime) to \(to) at \(toTime)"
         if abs(t1 - t0) > 1e-9, abs(f1 - f0) > 0 {
             text += " · " + RegionMeasurement.format((f1 - f0) / (t1 - t0), .hertzPerSecond)
