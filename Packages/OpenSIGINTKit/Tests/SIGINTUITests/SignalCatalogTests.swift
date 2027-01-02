@@ -78,7 +78,9 @@ final class SignalCatalogTests: XCTestCase {
         let catalog = catalog()
         for (type, page) in ["ft8": "ft8", "aprs": "aprs", "ax25-packet": "ax25-packet", "radiosonde-rs41": "weather-balloon",
                              "radiosonde-dfm": "weather-balloon", "rothr": "rothr-oth", "rothr-oth": "rothr-oth", "wwv-wwvh": "wwv", "chirp-sounder": "chirp-sounder",
-                             "selcal": "selcal", "stanag-4481": "stanag-4481"] {
+                             "selcal": "selcal", "stanag-4481": "stanag-4481",
+                             "adsb": "adsb", "adsb-mode-s": "adsb", "mesh": "lora-meshtastic", "meshtastic": "lora-meshtastic",
+                             "hdradio": "hd-radio"] {
             XCTAssertEqual(catalog.page(forType: type)?.id, page)
         }
         XCTAssertNil(catalog.page(forType: "ft"))

@@ -15,9 +15,9 @@ its sweep at -B/2 + v B / N, rises at B / Ts hertz per second and wraps from
 
 | Example | SF | B | Ts | Chirp rate |
 |---------|----|---|----|------------|
-| Meshtastic LongFast | 11 | 250 kHz | 8.192 ms | 30.5 GHz/s |
-| LoRaWAN US, DR0 | 10 | 125 kHz | 8.192 ms | 15.3 GHz/s |
-| SF7 at 125 kHz | 7 | 125 kHz | 1.024 ms | 122 GHz/s |
+| Meshtastic LongFast | 11 | 250 kHz | 8.192 ms | 30.5 MHz/s |
+| LoRaWAN US, DR0 | 10 | 125 kHz | 8.192 ms | 15.3 MHz/s |
+| SF7 at 125 kHz | 7 | 125 kHz | 1.024 ms | 122 MHz/s |
 
 ## 2. Dechirping
 
@@ -41,7 +41,7 @@ near-perfect score only for the right pair:
 
 - a wrong SF leaves a residual chirp smeared over many bins;
 - a wrong bandwidth with the same chirp rate (125 kHz SF7 and 250 kHz SF9
-  share 122 GHz/s) wraps at the wrong frequency and splits the tone.
+  share 122 MHz/s) wraps at the wrong frequency and splits the tone.
 
 The symbol time and chirp rate then follow from SF and B.
 

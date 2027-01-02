@@ -17,6 +17,9 @@ Find the shape that fits best, then open the page and work through its **How to 
 | Two thin lines 850 Hz apart that never pause | They take turns when zoomed in | [Navy fleet broadcast](stanag-4481.md) |
 | A bright line on exactly 5, 10 or 15 MHz, with fainter lines beside it | Ticks every second, and a voice before each minute | [WWV time station](wwv.md) |
 | A narrow signal near 400 to 406 MHz, blinking or steady | On near 00:00 or 12:00 UTC | [Weather balloon](weather-balloon.md) |
+| Two flat, steady strips beside an FM station | 129 to 198 kHz from its center, on both sides | [HD Radio](hd-radio.md) |
+| A flat block 125 to 500 kHz wide near 902 to 928 MHz, soon gone | Slanted lines when zoomed in | [LoRa or Meshtastic](lora-meshtastic.md) |
+| Thin flashes across 2 MHz at 1090 MHz | Four pulses at the start of each | [ADS-B](adsb.md) |
 | Evenly spaced fuzzy lines that drift together | Gone when a device is switched off | [LED light and power-supply noise](led-light-noise.md) |
 
 ## Four questions that narrow it down
@@ -41,6 +44,9 @@ Then try to prove yourself wrong. Each page has an **Easily confused with** tabl
 | [SELCAL](selcal.md) | Dual-tone signaling | Calling one aircraft | Decode it |
 | [Navy fleet broadcast](stanag-4481.md) | Frequency shift keying (FSK), 2 tones | Encrypted messages to ships | Match shift, speed and a published list |
 | [WWV time station](wwv.md) | Amplitude modulation (AM) | Exact time and frequency | Hear the voice give the time |
+| [HD Radio](hd-radio.md) | Many carriers at once (OFDM) | Digital broadcast radio | Decode it |
+| [LoRa and Meshtastic](lora-meshtastic.md) | Chirp spread spectrum (CSS) | Long-range data and texts on little power | Decode it |
+| [ADS-B](adsb.md) | Pulse position modulation (PPM) | Aircraft positions | Decode it |
 | [LED light and power-supply noise](led-light-noise.md) | None: it is interference | None | Switch the source off |
 
 ## Adding an entry
