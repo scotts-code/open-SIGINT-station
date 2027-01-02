@@ -333,13 +333,15 @@ final class HDRadioControllerTests: XCTestCase {
         XCTAssertFalse(station.hdRadioAudio.enabled)
         hd.chooseDecoder(folder.appendingPathComponent("nrsc5"))
         XCTAssertNil(hd.decoder, "nothing there")
+        XCTAssertEqual(hd.menuTitle, "Live HD Radio (Needs an Add-In)")
         hd.setOn(true)
         XCTAssertTrue(station.hdRadioAudio.enabled)
         await hd.step()
-        XCTAssertEqual(hd.state, .waiting("nrsc5 is not installed."))
+        XCTAssertEqual(hd.state, .waiting(HDRadio.needsAddIn))
         // Any program will do for being found.
         hd.chooseDecoder(URL(fileURLWithPath: "/bin/sh"))
         XCTAssertEqual(hd.decoder?.path, "/bin/sh")
+        XCTAssertEqual(hd.menuTitle, "Live HD Radio")
         // It looks only on an FM station in WFM, and stays on meanwhile.
         station.setVFO(90.9e6)
         for mode in [ListenMode.analog(.cw), .digital(.dstar)] {
