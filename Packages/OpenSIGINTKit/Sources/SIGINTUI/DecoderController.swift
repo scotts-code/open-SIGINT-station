@@ -94,6 +94,10 @@ public struct DecodeJobStatus: Equatable, Sendable, Identifiable {
             if lastWindow == nil { return "listening" }
             return (lastCount > 0 ? "call heard" : "listening, no call heard now") + (total == 0 ? "" : ", \(total) \(total == 1 ? "call" : "calls") so far")
         }
+        if let voice = [P25Decoder.id: "P25", FusionDecoder.id: "System Fusion"][key] {
+            if lastWindow == nil { return "listening" }
+            return (lastCount > 0 ? "\(voice) signal, reading it" : "listening, no \(voice) signal now") + (total == 0 ? "" : ", \(total) listed")
+        }
         guard id.hasPrefix("dstar") else {
             guard let lastWindow else { return "listening, first decode at the end of the slot" }
             return "\(lastCount) in the window to \(clock(lastWindow)), \(total) in all"
@@ -282,6 +286,7 @@ public final class DecoderController {
         save(settings, to: settingsURL, privateFile: false)
         let names = [("FT8", old.ft8Live, settings.ft8Live), ("FT4", old.ft4Live, settings.ft4Live), ("WSPR", old.wsprLive, settings.wsprLive),
                      ("Meshtastic", old.meshLive, settings.meshLive), ("D-STAR", old.dstarLive, settings.dstarLive),
+                     ("P25", old.p25Live, settings.p25Live), ("System Fusion", old.fusionLive, settings.fusionLive),
                      ("CW", old.cwLive, settings.cwLive), ("RTTY", old.rttyLive, settings.rttyLive),
                      ("PSK31", old.psk31Live, settings.psk31Live), ("MFSK16", old.mfsk16Live, settings.mfsk16Live),
                      ("APRS", old.aprsLive, settings.aprsLive), ("SSTV", old.sstvLive, settings.sstvLive),
@@ -642,7 +647,7 @@ public final class DecoderController {
         nameHashedCalls(&list)
         guard !list.isEmpty else { return 0 }
         for i in list.indices {
-            if joinData(list[i]) { continue }
+            if joinData(list[i]) || DigitalCallLines.join(list[i], into: &entries) { continue }
             list[i].id = nextID
             nextID += 1
             entries.append(list[i])
@@ -871,7 +876,8 @@ public final class DecoderController {
                                         SelectionDecoder(id: APRSDecoder.id, name: "APRS (Packet Radio)"),
                                         SelectionDecoder(id: SSTVDecoder.id, name: "SSTV (Pictures)"),
                                         SelectionDecoder(id: SELCALDecoder.id, name: "SELCAL (Aircraft Calls)"),
-                                        SelectionDecoder(id: DStarDecoder.id, name: "D-STAR"),
+                                        SelectionDecoder(id: DStarDecoder.id, name: "D-STAR"), SelectionDecoder(id: P25Decoder.id, name: "P25"),
+                                        SelectionDecoder(id: FusionDecoder.id, name: "System Fusion"),
                                         SelectionDecoder(id: ADSBDecoder.id, name: "ADS-B"),
                                         SelectionDecoder(id: RadiosondeDecoder.id, name: "Weather Balloon (Radiosonde)")]
         for preset in settings.meshPresets {
@@ -1076,6 +1082,8 @@ public final class DecoderController {
             case ALEDecoder.id: text += " The box must take in a whole burst, with the signal in the middle of its width."
             case "wspr": text += " The box must take in a whole transmission of nearly 2 minutes."
             case ADSBDecoder.id: text += " The signals may be too weak, or the sample rate too low: 5 MS/s or more reads best."
+            case P25Decoder.id: text += " The box must take in at least half a second. Phase 1 can be read, not Phase 2 or another digital mode."
+            case FusionDecoder.id: text += " The box must take in at least 1 second of the signal."
             case RadiosondeDecoder.id:
                 text += " The box must take in at least 1 second of the signal. The Vaisala RS41 and GRAW DFM kinds can be read, which the US weather service uses."
             default: text += " The signal may be another kind, or too weak."
@@ -1147,7 +1155,7 @@ public final class DecoderController {
                 apply(events)
                 let count = events.reduce(0) { n, e in if case let .decoded(_, list) = e { return n + list.count } else { return n } }
                 var text = "\(url.deletingPathExtension().lastPathComponent): \(count) decoded"
-                text += plan.jobs.isEmpty ? ". No FT8, FT4, WSPR, APRS, SELCAL, Meshtastic, ADS-B or weather balloon frequency is inside this recording. For D-STAR, open the recording and turn on Live D-STAR." : " on " + plan.jobs.map(\.label).joined(separator: ", ") + "."
+                text += plan.jobs.isEmpty ? ". No FT8, FT4, WSPR, APRS, SELCAL, Meshtastic, ADS-B or weather balloon frequency is inside this recording. For D-STAR, P25 or System Fusion, open the recording and turn on its live decoder." : " on " + plan.jobs.map(\.label).joined(separator: ", ") + "."
                 let notes = plan.blocked.map { "\($0.label) blocked by the privacy policy" } + plan.notes
                 if !notes.isEmpty { text += " " + notes.joined(separator: " ") }
                 if plan.jobs.contains(where: { $0.decoderID == ADSBDecoder.id }) { text += " The Aircraft tab lists \(aircraft.count) aircraft." }

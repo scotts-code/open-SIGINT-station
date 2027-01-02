@@ -245,7 +245,7 @@ private struct DecoderSettingsPane: View {
         Section("Options") {
             Toggle(isOn: $decoders.settings.marsAndCAP) {
                 Text("Include MARS and CAP bands")
-                Text("D-STAR only: adds 138 to 144 and 148 to 149.9 MHz.")
+                Text("D-STAR and System Fusion only: adds 138 to 144 and 148 to 149.9 MHz.")
             }
             Picker("Meshtastic region", selection: $decoders.settings.meshRegion) {
                 Text("US, 902 to 928 MHz").tag(MeshtasticRegion.us.name)

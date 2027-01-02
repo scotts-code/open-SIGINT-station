@@ -29,7 +29,7 @@ public struct DStarDecoder: SignalDecoder {
     }
 
     /// The channel at `rate`, and its center.
-    private static func channel(_ input: DecoderInput) -> (iq: [Float], center: Double)? {
+    static func channel(_ input: DecoderInput) -> (iq: [Float], center: Double)? {
         guard let fc = input.block.centerFrequency, input.block.count > 0 else { return nil }
         var center = (input.lowerHz + input.upperHz) / 2
         if input.upperHz - input.lowerHz > 15_000 {
@@ -215,17 +215,7 @@ struct DStarEvent {
 struct DStarReceiver {
     static let sps = DStarDecoder.samplesPerBit
 
-    /// A sync pattern found in the discriminator output.
-    struct Sync {
-        /// Sample of the middle of the pattern's first bit.
-        var sample: Int
-        /// Normalized correlation, 0 to 1.
-        var quality: Double
-        /// Carrier offset and frequency shift of a 1 bit, hertz (negative
-        /// when the spectrum is inverted).
-        var offsetHz: Double
-        var deviationHz: Double
-    }
+    typealias Sync = FMSync
 
     private let iq: [Float]
     /// Discriminator output (hertz) behind the wide filter, for finding signals.
@@ -376,7 +366,7 @@ struct DStarReceiver {
         let (x, _) = filtered(for: sync)
         var best: Sync?
         for s in (sample - 3) ... (sample + 3) {
-            guard let m = Self.match(pattern, in: x, at: s), (m.deviationHz > 0) == (sync.deviationHz > 0) else { continue }
+            guard let m = FMSync.match(pattern, in: x, at: s), (m.deviationHz > 0) == (sync.deviationHz > 0) else { continue }
             if m.quality > best?.quality ?? 0 { best = m }
         }
         return best
@@ -384,69 +374,13 @@ struct DStarReceiver {
 
     /// Every place the pattern (or its inverse) fits, best of each cluster.
     private func find(_ pattern: [UInt8], threshold: Double) -> [Sync] {
-        var out: [Sync] = []
-        let last = wide.count - (pattern.count - 1) * Self.sps
-        guard last > 0 else { return [] }
-        for s in 0 ..< last {
-            guard let m = Self.match(pattern, in: wide, at: s), m.quality >= threshold,
-                  (500 ... 2_600).contains(abs(m.deviationHz)) else { continue }
-            if let previous = out.last, s - previous.sample < Self.sps {
-                if m.quality > previous.quality { out[out.count - 1] = m }
-            } else {
-                out.append(m)
-            }
-        }
-        return out
+        FMSync.find(pattern, in: wide, threshold: threshold, deviation: 500 ... 2_600)
     }
 
-    private static func match(_ pattern: [UInt8], in x: [Float], at start: Int) -> Sync? {
-        let n = pattern.count
-        guard start >= 0, start + (n - 1) * sps < x.count else { return nil }
-        var sum = 0.0, squares = 0.0, ones = 0.0, sumOnes = 0.0
-        for i in 0 ..< n {
-            let v = Double(x[start + i * sps])
-            sum += v
-            squares += v * v
-            if pattern[i] == 1 {
-                ones += 1
-                sumOnes += v
-            }
-        }
-        let count = Double(n), zeros = count - ones
-        let variance = squares - sum * sum / count
-        guard variance > 0 else { return nil }
-        let high = sumOnes / ones, low = (sum - sumOnes) / zeros
-        let explained = (high - low) * (high - low) * ones * zeros / count
-        return Sync(sample: start, quality: (explained / variance).squareRoot(), offsetHz: (high + low) / 2, deviationHz: (high - low) / 2)
-    }
-
-    /// Shifts by `-shiftHz`, low-pass filters, takes the phase steps as
-    /// hertz and averages them over most of a bit.
+    /// The carrier's frequency, averaged over most of a bit.
     private static func discriminate(_ iq: [Float], shiftHz: Double, cutoffHz: Double) -> [Float] {
-        let n = iq.count / 2
-        guard n > 1 else { return [] }
-        let rate = DStarDecoder.rate
-        let half = 24
-        let taps: [Float] = (-half ... half).map { i in Float(Resampler.kernel(Double(i), cutoff: cutoffHz / rate, halfWidth: Double(half + 1))) }
-        var re = [Float](repeating: 0, count: n + 2 * half), im = re
-        let w = -2 * Double.pi * shiftHz / rate
-        for k in 0 ..< n {
-            let c = Float(cos(w * Double(k))), s = Float(sin(w * Double(k)))
-            re[k + half] = iq[2 * k] * c - iq[2 * k + 1] * s
-            im[k + half] = iq[2 * k] * s + iq[2 * k + 1] * c
-        }
-        var steps = [Float](repeating: 0, count: n)
-        let hertz = Float(rate / (2 * Double.pi))
-        var pr: Float = 0, pi: Float = 0
-        for k in 0 ..< n {
-            var a: Float = 0, b: Float = 0
-            for j in 0 ... 2 * half {
-                a += taps[j] * re[k + j]
-                b += taps[j] * im[k + j]
-            }
-            if k > 0 { steps[k] = atan2(b * pr - a * pi, a * pr + b * pi) * hertz }
-            (pr, pi) = (a, b)
-        }
+        let steps = FMSync.frequency(iq, shiftHz: shiftHz, cutoffHz: cutoffHz)
+        let n = steps.count
         // Steps k - 3 ... k + 4 are centered on sample k.
         let from = 3, to = 4
         var out = [Float](repeating: 0, count: n)
