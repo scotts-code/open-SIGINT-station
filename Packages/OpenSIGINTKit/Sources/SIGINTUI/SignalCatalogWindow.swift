@@ -69,6 +69,10 @@ private struct SignalCatalogList: View {
                 Section("My Entries") { rows(mine) }
             }
         }
+        #if os(macOS)
+        // The Delete key, while the list has the keyboard.
+        .onDeleteCommand(perform: trashSelected)
+        #endif
         .overlay {
             if builtIn.isEmpty && mine.isEmpty && !catalog.search.isEmpty {
                 Text("No entry has these words.").foregroundStyle(.secondary)
@@ -86,8 +90,14 @@ private struct SignalCatalogList: View {
                 }
             }
             .help(page.modulation ?? page.title)
+            .contextMenu { if page.isMine { OwnPageButtons(catalog: catalog, page: page) } }
             .tag(page.id)
         }
+    }
+
+    private var trashSelected: (() -> Void)? {
+        guard let page = catalog.selected, page.isMine else { return nil }
+        return { catalog.moveToTrash(page) }
     }
 }
 
@@ -100,6 +110,11 @@ private struct SignalCatalogPageView: View {
             VStack(alignment: .leading, spacing: 12) {
                 if page.isMine {
                     Label("Your own entry, kept on this computer", systemImage: "person")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if page.id == catalog.template?.id {
+                    Label("The blank page. My Entries > New Entry makes a copy of it for you to fill in.", systemImage: "doc")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -140,6 +155,19 @@ private struct MissingCatalogView: View {
     }
 }
 
+/// What can be done with one of the user's own pages.
+private struct OwnPageButtons: View {
+    let catalog: SignalCatalog
+    let page: SignalCatalogPage
+
+    var body: some View {
+        #if os(macOS)
+        Button("Edit This Entry") { NSWorkspace.shared.open(page.file) }
+        #endif
+        Button("Move This Entry to Trash") { catalog.moveToTrash(page) }
+    }
+}
+
 #if os(macOS)
 /// Makes and finds the user's own pages, which are edited in a text editor.
 private struct OwnPagesMenu: View {
@@ -151,7 +179,9 @@ private struct OwnPagesMenu: View {
                 if let file = catalog.addPage() { NSWorkspace.shared.open(file) }
             }
             if let page = catalog.selected, page.isMine {
-                Button("Edit This Entry") { NSWorkspace.shared.open(page.file) }
+                Divider()
+                OwnPageButtons(catalog: catalog, page: page)
+                Divider()
             }
             Button("Show My Entries in Finder") {
                 if let folder = catalog.ownFolder { NSWorkspace.shared.activateFileViewerSelecting([folder]) }

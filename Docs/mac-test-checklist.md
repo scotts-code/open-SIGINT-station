@@ -50,7 +50,9 @@ whole interface before any hardware is involved.
   Back returns. Search for "warbling" finds FT8 only.
 - [ ] In it, **My Entries > New Entry** makes a page and opens it in a text
   editor. Change its title, save, and go back to the app: the new title is
-  listed under My Entries.
+  listed under My Entries. Right-click it and choose Move This Entry to Trash: it leaves
+  the list, and Put Back in the Finder's Trash brings it back.
+- [ ] On Start from What You See, "the template" near the end opens the blank page.
 - [ ] Turn on Live FT8: **About This Signal** in the Decode panel opens the
   catalog at FT8. A likely match in the inspector has the same button when
   the catalog has an entry for it.

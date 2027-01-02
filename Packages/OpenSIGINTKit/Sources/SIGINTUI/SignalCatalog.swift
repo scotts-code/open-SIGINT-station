@@ -133,6 +133,8 @@ public struct SignalCatalogPage: Identifiable, Equatable, Sendable {
 public final class SignalCatalog {
     /// The observer's guide, which starts from what you see.
     public private(set) var guide: SignalCatalogPage?
+    /// The blank page that new entries start from. Links open it; the list leaves it out.
+    public private(set) var template: SignalCatalogPage?
     public private(set) var builtIn: [SignalCatalogPage] = []
     public private(set) var mine: [SignalCatalogPage] = []
     /// The page on show.
@@ -143,12 +145,13 @@ public final class SignalCatalog {
         }
     }
     public var search = ""
-    /// Why a page could not be made, for the window to show.
+    /// Why something did not work, for the window to show.
     public internal(set) var problem: String?
     private var earlier: [String] = []
     @ObservationIgnored private var goingBack = false
     @ObservationIgnored private let bundled: URL?
     @ObservationIgnored private let ownFoldersNow: () -> [URL]
+    @ObservationIgnored private let moveToTrash: (URL) throws -> Void
 
     static let guideName = "README", templateName = "TEMPLATE"
     /// Longer files are not catalog pages.
@@ -157,12 +160,15 @@ public final class SignalCatalog {
     /// - Parameters:
     ///   - bundled: the folder with the built-in pages.
     ///   - ownFolders: where the user's own pages are now; new ones go in the first.
-    init(bundled: URL?, ownFolders: @escaping () -> [URL]) {
+    ///   - moveToTrash: puts a file where the user can get it back.
+    init(bundled: URL?, ownFolders: @escaping () -> [URL], moveToTrash: @escaping (URL) throws -> Void = SignalCatalog.trash) {
         self.bundled = bundled
+        self.moveToTrash = moveToTrash
         ownFoldersNow = ownFolders
         if let bundled {
             let pages = Self.pages(in: bundled, isMine: false)
             guide = pages.first { $0.id == Self.guideName }
+            template = pages.first { $0.id == Self.templateName }
             builtIn = pages.filter { $0.id != Self.guideName && $0.id != Self.templateName }
         }
     }
@@ -178,6 +184,7 @@ public final class SignalCatalog {
 
     public func page(id: String) -> SignalCatalogPage? {
         if id == guide?.id { return guide }
+        if id == template?.id { return template }
         return builtIn.first { $0.id == id } ?? mine.first { $0.id == id }
     }
 
@@ -195,11 +202,16 @@ public final class SignalCatalog {
         selectedID = page.id
     }
 
-    /// Follows a link on `page` to another page. False for any other link.
+    /// Follows a link on `page` to another page, and says so when there is no
+    /// such page. False for any other link.
     func follow(_ url: URL, from page: SignalCatalogPage) -> Bool {
         guard let name = SignalCatalogPage.pageName(in: url) else { return false }
         let own = page.isMine ? mine.first { $0.name == name } : nil
-        if let found = own ?? self.page(id: name) { show(found) }
+        if let found = own ?? self.page(id: name) {
+            show(found)
+        } else {
+            problem = "This link leads to an entry named “\(name)”, and there is none."
+        }
         return true
     }
 
@@ -241,6 +253,36 @@ public final class SignalCatalog {
             problem = "The page could not be made: " + error.localizedDescription
             return nil
         }
+    }
+
+    /// Moves one of the user's own pages to the Trash, and shows the next of
+    /// them, or the guide. Pictures beside the page stay. Built-in pages can't be removed.
+    public func moveToTrash(_ page: SignalCatalogPage) {
+        problem = nil
+        guard page.isMine, let index = mine.firstIndex(where: { $0.id == page.id }) else { return }
+        do {
+            try moveToTrash(page.file)
+        } catch {
+            problem = "“\(page.title)” could not be moved to the Trash: " + error.localizedDescription
+            return
+        }
+        // Not a step to go back to.
+        goingBack = true
+        defer { goingBack = false }
+        mine.remove(at: index)
+        if selectedID == page.id {
+            selectedID = mine.isEmpty ? nil : mine[min(index, mine.count - 1)].id
+        }
+        earlier.removeAll { $0 == page.id }
+        reload()
+    }
+
+    nonisolated static func trash(_ file: URL) throws {
+        #if canImport(Darwin)
+        try FileManager.default.trashItem(at: file, resultingItemURL: nil)
+        #else
+        throw CocoaError(.featureUnsupported)
+        #endif
     }
 
     private static func pages(in folder: URL, isMine: Bool) -> [SignalCatalogPage] {

@@ -13,6 +13,8 @@ Find the shape that fits best, then open the page and work through its **How to 
 | Many thin wavy lines that start and stop together | Starts at 0, 15, 30 and 45 seconds | [FT8](ft8.md) |
 | A faint block on shortwave, a few seconds long | Slanted lines when zoomed in | [ROTHR radar](rothr-oth.md) |
 | A thin line climbing steadily across shortwave | 1 MHz takes 10 to 12 seconds | [Chirp sounder](chirp-sounder.md) |
+| Two short parallel lines, then two more, on an air traffic channel | A steady carrier on their left | [SELCAL](selcal.md) |
+| Two thin lines 850 Hz apart that never pause | They take turns when zoomed in | [Navy fleet broadcast](stanag-4481.md) |
 | A bright line on exactly 5, 10 or 15 MHz, with fainter lines beside it | Ticks every second, and a voice before each minute | [WWV time station](wwv.md) |
 | A narrow signal near 400 to 406 MHz, blinking or steady | On near 00:00 or 12:00 UTC | [Weather balloon](weather-balloon.md) |
 | Evenly spaced fuzzy lines that drift together | Gone when a device is switched off | [LED light and power-supply noise](led-light-noise.md) |
@@ -36,6 +38,8 @@ Then try to prove yourself wrong. Each page has an **Easily confused with** tabl
 | [Weather balloon](weather-balloon.md) | Frequency shift keying (GFSK), 2 tones | Weather measurements | Decode it |
 | [ROTHR radar](rothr-oth.md) | Linear chirp (FMCW) | Military over-the-horizon radar | Match its timing |
 | [Chirp sounder](chirp-sounder.md) | Linear chirp, one sweep over minutes | Finding which shortwave frequencies work | Match its schedule |
+| [SELCAL](selcal.md) | Dual-tone signaling | Calling one aircraft | Decode it |
+| [Navy fleet broadcast](stanag-4481.md) | Frequency shift keying (FSK), 2 tones | Encrypted messages to ships | Match shift, speed and a published list |
 | [WWV time station](wwv.md) | Amplitude modulation (AM) | Exact time and frequency | Hear the voice give the time |
 | [LED light and power-supply noise](led-light-noise.md) | None: it is interference | None | Switch the source off |
 
@@ -48,6 +52,6 @@ Copy [the template](TEMPLATE.md). Each entry is one Markdown page with the same 
 - **Name your sources** in the reference note, and say which parts come from general knowledge. Write in your own words.
 - **Use generated pictures,** with a caption that says so.
 
-Entries you write for yourself can follow any rules you like. In the app, choose **Help > Signal Catalog**, then **New Entry** in the **My Entries** menu. Your entries are listed apart from these and stay on your Mac. A line such as `<!-- types: ft8 -->` at the top of a page says which signal types it explains.
+Entries you write for yourself can follow any rules you like. In the app, choose **Help > Signal Catalog**, then **New Entry** in the **My Entries** menu. The same menu edits an entry or moves it to the Trash. Your entries are listed apart from these and stay on your Mac. A line such as `<!-- types: ft8 -->` at the top of a page says which signal types it explains.
 
 To suggest one for everyone, read [Contributing](../../CONTRIBUTING.md) first: outside text is added only by invitation, after an agreement is signed. Describing a signal you would like to see here, in an issue, is always welcome.

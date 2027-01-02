@@ -33,7 +33,7 @@ final class SignalCatalogTests: XCTestCase {
         let catalog = catalog()
         XCTAssertEqual(catalog.selectedID, "README")
         XCTAssertGreaterThanOrEqual(catalog.builtIn.count, 7)
-        XCTAssertNil(catalog.page(id: "TEMPLATE"))
+        XCTAssertFalse(catalog.builtIn.contains { $0.id == "TEMPLATE" }, "the blank page is not a signal")
         let parts = ["At a glance", "How to spot it", "Why it looks that way", "Easily confused with", "What it is used for",
                      "Try it in the app", "Reference note"]
         for page in catalog.builtIn + [try XCTUnwrap(catalog.guide)] {
@@ -56,7 +56,13 @@ final class SignalCatalogTests: XCTestCase {
             let text = page.document.blocks.map { "\($0)" }.joined()
             for piece in text.components(separatedBy: "](signal-catalog:").dropFirst() {
                 let name = String(piece.prefix { $0 != ")" })
-                XCTAssertTrue(catalog.page(id: name) != nil || name == "TEMPLATE", "\(page.id) links to \(name)")
+                XCTAssertNotNil(catalog.page(id: name), "\(page.id) links to \(name)")
+            }
+            // Links to other guides open on GitHub: the file must be in the repository.
+            for piece in text.components(separatedBy: "](" + HelpDocument.docsBaseURL).dropFirst() {
+                let path = String(piece.prefix { $0 != ")" && $0 != "#" })
+                let file = Self.pages.deletingLastPathComponent().appendingPathComponent(path)
+                XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "\(page.id) links to \(path)")
             }
             XCTAssertGreaterThan(lists, 0, page.id)
             guard page.id != "README" else { continue }
@@ -71,7 +77,8 @@ final class SignalCatalogTests: XCTestCase {
     func testTypesFindTheirPage() async {
         let catalog = catalog()
         for (type, page) in ["ft8": "ft8", "aprs": "aprs", "ax25-packet": "ax25-packet", "radiosonde-rs41": "weather-balloon",
-                             "radiosonde-dfm": "weather-balloon", "rothr": "rothr-oth", "rothr-oth": "rothr-oth", "wwv-wwvh": "wwv", "chirp-sounder": "chirp-sounder"] {
+                             "radiosonde-dfm": "weather-balloon", "rothr": "rothr-oth", "rothr-oth": "rothr-oth", "wwv-wwvh": "wwv", "chirp-sounder": "chirp-sounder",
+                             "selcal": "selcal", "stanag-4481": "stanag-4481"] {
             XCTAssertEqual(catalog.page(forType: type)?.id, page)
         }
         XCTAssertNil(catalog.page(forType: "ft"))
@@ -134,5 +141,56 @@ final class SignalCatalogTests: XCTestCase {
         XCTAssertEqual(catalog.selected?.title, "Name of the signal")
         XCTAssertEqual(catalog.selected?.isMine, true)
         XCTAssertNil(catalog.problem)
+    }
+
+    func testTheTemplateOpensAndADeadLinkSaysSo() async throws {
+        let catalog = catalog()
+        let guide = try XCTUnwrap(catalog.guide)
+        XCTAssertTrue(catalog.follow(try XCTUnwrap(URL(string: SignalCatalogPage.target("TEMPLATE.md"))), from: guide))
+        XCTAssertEqual(catalog.selected?.title, "Name of the signal")
+        XCTAssertFalse(catalog.builtIn.contains { $0.id == "TEMPLATE" })
+        XCTAssertNil(catalog.problem)
+        catalog.goBack()
+        XCTAssertEqual(catalog.selectedID, "README")
+        XCTAssertTrue(catalog.follow(try XCTUnwrap(URL(string: SignalCatalogPage.target("missing.md"))), from: guide))
+        XCTAssertEqual(catalog.selectedID, "README")
+        XCTAssertNotNil(catalog.problem)
+    }
+
+    /// Only the user's own pages go to the Trash, and only the page itself.
+    func testMovingAPageToTheTrash() async throws {
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        for name in ["a", "b", "c"] { _ = try write("# \(name)", "chosen/\(name).md") }
+        let picture = try write("x", "chosen/b.png")
+        let trash = scratch.appendingPathComponent("trash")
+        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+        var fails = false
+        let folder = scratch.appendingPathComponent("chosen")
+        let catalog = SignalCatalog(bundled: Self.pages, ownFolders: { [folder] }, moveToTrash: { file in
+            if fails { throw CocoaError(.fileWriteNoPermission) }
+            try FileManager.default.moveItem(at: file, to: trash.appendingPathComponent(file.lastPathComponent))
+        })
+        catalog.reload()
+        catalog.show(try XCTUnwrap(catalog.mine.first { $0.title == "b" }))
+        catalog.moveToTrash(try XCTUnwrap(catalog.selected))
+        XCTAssertEqual(catalog.mine.map(\.title), ["a", "c"])
+        XCTAssertEqual(catalog.selected?.title, "c")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: trash.appendingPathComponent("b.md").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: picture.path))
+        catalog.goBack()
+        XCTAssertEqual(catalog.selectedID, "README")
+        XCTAssertFalse(catalog.canGoBack)
+
+        catalog.moveToTrash(try XCTUnwrap(catalog.guide))
+        XCTAssertNotNil(catalog.guide)
+        fails = true
+        catalog.moveToTrash(try XCTUnwrap(catalog.mine.first))
+        XCTAssertEqual(catalog.mine.count, 2)
+        XCTAssertNotNil(catalog.problem)
+        fails = false
+        catalog.show(catalog.mine[1])
+        catalog.moveToTrash(catalog.mine[1])
+        catalog.moveToTrash(catalog.mine[0])
+        XCTAssertEqual(catalog.selectedID, "README")
     }
 }
