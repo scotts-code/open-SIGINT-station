@@ -128,9 +128,9 @@ final class RadarWorkspaceTests: XCTestCase {
         XCTAssertNil(controller.radar.analysis)
     }
 
-    /// A box from before a recording looped has no raw signal left. The
-    /// window must say that, not ask for a box that is there.
-    func testABoxFromBeforeTheRecordingWasMovedBackSaysWhy() async throws {
+    /// A box from before a recording was moved back has its raw signal all
+    /// the same: it is in the recording's file.
+    func testABoxFromBeforeTheRecordingWasMovedBackHasItsSignal() async throws {
         var metadata = SigMFMetadata()
         metadata.version = SigMFMetadata.specVersion
         metadata.datatypeString = "cf32_le"
@@ -169,24 +169,21 @@ final class RadarWorkspaceTests: XCTestCase {
         await controller.holdTask?.value
         await controller.analyzeSelectionAsRadar()
         XCTAssertNotNil(controller.radar.analysis, controller.radar.problem ?? "")
-        // Without the copy (no memory for it), it says why it can't.
+        // Without the copy (no room for it), it is read from the file again.
         controller.releaseHeldSignals()
+        controller.radar.clear()
         await controller.analyzeSelectionAsRadar()
-        let problem = try XCTUnwrap(controller.radar.problem)
-        XCTAssertTrue(problem.contains("started over"), problem)
-        XCTAssertTrue(problem.contains("newer signal"), problem)
-        // So do the tool bar, the menus and the quit window, for a box drawn
+        XCTAssertNotNil(controller.radar.analysis, controller.radar.problem ?? "")
+        // The tool bar, the menus and the quit window agree, for a box drawn
         // on that part now.
         controller.selectRegion(fromLine: line, toLine: line, frequencies: 9.98e6, 10.02e6)
         await controller.holdTask?.value
-        let empty = try XCTUnwrap(controller.activeSelection)
-        let drawing = controller.drawingSummary(of: empty.region)
-        XCTAssertTrue(drawing.hasSuffix("no raw signal"), drawing)
-        let summary = controller.signalSummary(of: empty)
-        XCTAssertTrue(summary.contains("no raw signal") && summary.contains("moved back"), summary)
-        XCTAssertTrue(controller.menuTitle(of: empty).contains("no raw signal"))
-        XCTAssertEqual(controller.savingDetail(empty), "no raw signal to save")
-        XCTAssertFalse(controller.selectionsWorthSaving.contains { $0.id == empty.id })
+        let drawn = try XCTUnwrap(controller.activeSelection)
+        XCTAssertNotNil(drawn.held)
+        XCTAssertFalse(controller.drawingSummary(of: drawn.region).contains("no raw signal"))
+        XCTAssertFalse(controller.menuTitle(of: drawn).contains("no raw signal"))
+        XCTAssertTrue(controller.signalSummary(of: drawn).contains("stays with this box"), controller.signalSummary(of: drawn))
+        XCTAssertTrue(controller.selectionsWorthSaving.contains { $0.id == drawn.id })
         controller.close()
         XCTAssertFalse(controller.hasRawSignal)
         XCTAssertFalse(controller.canAnalyzeRecentAsRadar)

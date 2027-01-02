@@ -117,17 +117,20 @@ private struct FreeDVShowAllButton: View {
 struct HDRadioListenRow: View {
     let controller: StationController
     @Bindable var hd: HDRadio
-    @Environment(\.openWindow) private var openWindow
+    @State private var showsSetup = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 if hd.decoder == nil, !hd.isOn {
-                    Text("HD Radio")
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("HD Radio")
+                        Text("Needs an add-in").font(.caption).foregroundStyle(.secondary)
+                    }
                     Spacer()
-                    Button("Set Up…") { openTab() }
+                    Button("Set Up…") { showsSetup = true }
                         .controlSize(.small)
-                        .help("HD Radio needs nrsc5, a free program you install. The HD Radio tab has an Install button.")
+                        .help("HD Radio needs nrsc5, a separate free program that is not in this app. This shows how to add it.")
                 } else {
                     Toggle("HD Radio", isOn: Binding(get: { hd.isOn }, set: { on in
                         if on { hd.playsInListen = true }
@@ -164,6 +167,8 @@ struct HDRadioListenRow: View {
                 }
             }
         }
+        // On the whole row: it changes once nrsc5 is found, with the dialog still open.
+        .sheet(isPresented: $showsSetup) { AddInSetupSheet(controller: controller, addIn: .hdRadio) }
         .onAppear { hd.findDecoder() }
     }
 
@@ -177,11 +182,6 @@ struct HDRadioListenRow: View {
             .background(hd.isPlaying ? Color.green : Color.secondary.opacity(0.25), in: Capsule())
             .help(hd.isPlaying ? "You hear the digital sound." : "You hear the ordinary FM sound.")
             .accessibilityLabel(hd.isPlaying ? "Playing HD\(hd.program + 1)" : "Playing FM")
-    }
-
-    private func openTab() {
-        controller.decoders.tab = "hdradio"
-        openWindow(id: DecoderWindow.windowID)
     }
 }
 #endif

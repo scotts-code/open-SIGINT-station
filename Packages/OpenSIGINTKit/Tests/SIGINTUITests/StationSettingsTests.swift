@@ -37,6 +37,16 @@ final class StationSettingsTests: XCTestCase {
         XCTAssertEqual(StationController.rangeText(PrivacyPolicy.usDefault.blockedBands[0]), "43.71 to 50 MHz")
     }
 
+    func testTheSaveFolderNamesItsDriveAndSpace() async {
+        let controller = StationController()
+        controller.saveFolder.drive = nil
+        XCTAssertNil(controller.saveFolderDriveText)
+        controller.saveFolder.drive = DriveSpace(free: 812e9, total: 1e12, isHomeDrive: true, name: "Macintosh HD")
+        XCTAssertEqual(controller.saveFolderDriveText, "Macintosh HD: 812 GB available")
+        controller.saveFolder.drive = DriveSpace(free: 812e9, total: 1e12, isHomeDrive: true)
+        XCTAssertEqual(controller.saveFolderDriveText, "This drive: 812 GB available")
+    }
+
     func testBandNamesAreUniqueForTheList() async {
         let names = PrivacyPolicy.usDefault.blockedBands.map(\.name)
         XCTAssertEqual(Set(names).count, names.count)
