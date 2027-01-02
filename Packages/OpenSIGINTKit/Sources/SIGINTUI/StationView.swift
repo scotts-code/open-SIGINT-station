@@ -172,6 +172,11 @@ private struct MessageBar: View {
                 }
             }
             Spacer(minLength: 0)
+            // While a stall is shown, the status bar has this button.
+            if controller.needsManualRestart, controller.stallMessage == nil {
+                Button("Restart") { controller.restartAfterStall() }
+                    .help("Connects to the receiver again with the same settings.")
+            }
             Button {
                 controller.dismissMessages()
             } label: {

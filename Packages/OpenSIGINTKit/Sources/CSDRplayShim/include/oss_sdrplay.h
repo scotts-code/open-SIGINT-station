@@ -98,7 +98,38 @@ int oss_sdrplay_load(const char *const *paths, int path_count, char *error, int 
 /// break when the Mac sleeps (the API then logs heartbeat errors and no
 /// receiver starts). Call only with no receiver streaming. Returns 0 on
 /// success, or nonzero with a message in `error`.
+///
+/// After a stall or a service failure a separate process first checks the
+/// service (see oss_sdrplay_set_checker), which can take 5 s; the library is
+/// used again only if that passes.
 int oss_sdrplay_reset(char *error, int error_length);
+
+/// How a check by a separate process ended.
+typedef enum {
+    OSS_CHECK_PASSED = 0,
+    OSS_CHECK_FAILED = 1,       // it found a fault, or crashed
+    OSS_CHECK_TIMED_OUT = 2,    // and was ended
+    OSS_CHECK_UNAVAILABLE = 3,  // no program to run, or it could not start
+} oss_check_result;
+
+/// Runs `program` with one argument and waits for it, at most `timeout_ms`.
+/// It passes when the program exits with 0.
+oss_check_result oss_run_check(const char *program, const char *argument, int timeout_ms);
+
+/// Names the program (this app itself) that runs oss_sdrplay_check_service
+/// when started with `argument`. Call once, before anything else here.
+/// Without it, a stall keeps the library locked out until the app restarts.
+void oss_sdrplay_set_checker(const char *program, const char *argument);
+
+/// For the separate process: opens the library, lists the receivers twice and
+/// returns 0 if the answers make sense, nonzero otherwise. A crash on the way
+/// ends the process with a nonzero status and no crash report.
+int oss_sdrplay_check_service(const char *const *paths, int path_count);
+
+/// 1 after a stream stopped with its samples missing: whether the service is
+/// well is then not known, and nothing starts or is listed until
+/// oss_sdrplay_reset has checked it.
+int oss_sdrplay_needs_check(void);
 
 /// API version reported by the loaded library, or 0.
 float oss_sdrplay_api_version(void);

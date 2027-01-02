@@ -1136,6 +1136,15 @@ the Self-Test window should show the report up to that step.
   receiver should be released before sleep and come back on its own, with
   the steps in the system log. Watch Activity Monitor for the SDRplay service
   using lots of CPU afterwards.
+- [ ] **Short gap:** while streaming, run `sudo killall -STOP sdrplay_apiService`
+  in Terminal, and as soon as the status bar says the receiver stalled,
+  `sudo killall -CONT sdrplay_apiService`. Samples should come back without
+  quitting the app. The System Log (⌥⌘L) should say "Service check passed";
+  note its time in ms. No second icon should show in the Dock.
+- [ ] **Sick service:** run the first command again and leave it. Within about
+  15 s the message bar should say the service stopped responding, with a
+  Restart button. Run `sudo killall -9 sdrplay_apiService`, wait 5 s and click
+  Restart: the receiver should start again with the same settings.
 - [ ] Leave it streaming for 30 minutes. The first live run stalled after
   about 13 minutes.
 

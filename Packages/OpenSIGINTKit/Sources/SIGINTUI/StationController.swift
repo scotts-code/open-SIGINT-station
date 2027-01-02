@@ -911,6 +911,9 @@ public final class StationController {
     @ObservationIgnored private var healthySince: ContinuousClock.Instant?
     /// The receiver now open, for reopening it after a sleep or a lost device.
     @ObservationIgnored private(set) var openDevice: ReceiverDeviceInfo?
+    /// A receiver that could not be reopened, for the Restart button. Cleared
+    /// when it is stopped or another source opens.
+    @ObservationIgnored private var lostReceiver: (device: ReceiverDeviceInfo, settings: [ReceiverSettings], channel: Int)?
     /// What to reopen when the Mac wakes.
     @ObservationIgnored private var resumeAfterWake: (device: ReceiverDeviceInfo, settings: [ReceiverSettings], channel: Int)?
     /// No automatic recovery before this (backoff between tries).
@@ -1552,6 +1555,7 @@ public final class StationController {
         receiver?.close()
         receiver = nil
         openDevice = nil
+        lostReceiver = nil
         fileSource?.stop()
         fileSource = nil
         pendingPlaybackJump = nil
@@ -2231,9 +2235,31 @@ public final class StationController {
     public func restartAfterStall() {
         needsManualRestart = false
         restartAttempts = 0
-        stallMessage = "Restarting the receiver…"
         log("Restart pressed")
+        errorMessage = nil
+        dismissedMessage = nil
+        if openDevice == nil, let lost = lostReceiver {
+            lostReceiver = nil
+            stallMessage = "Restarting the receiver…"
+            reopen(lost)
+            return
+        }
+        stallMessage = "Restarting the receiver…"
         reopenReceiver()
+    }
+
+    /// Resets the driver's connection and opens a receiver that is closed now.
+    private func reopen(_ lost: (device: ReceiverDeviceInfo, settings: [ReceiverSettings], channel: Int),
+                        after delay: Duration = .zero) {
+        let driver = drivers.first { $0.name == lost.device.driverName }
+        isRecovering = true
+        let generation = streamGeneration
+        Task.detached(priority: .userInitiated) { [weak self] in
+            try? await Task.sleep(for: delay)
+            let problem = Self.resetDriver(driver)
+            await self?.finishReopen(device: lost.device, settings: lost.settings, channel: lost.channel,
+                                     attempts: 0, problem: problem, generation: generation)
+        }
     }
 
     /// Closes the receiver off the main thread, resets its driver's
@@ -2287,8 +2313,10 @@ public final class StationController {
                 errorMessage = problem
             } else {
                 log("Reopen: \(device.name) is not attached")
-                errorMessage = "\(device.name) is not responding or not attached. Plug it back in, then choose it from the Source menu."
+                errorMessage = "\(device.name) is not responding or not attached. Plug it back in, then click Restart."
             }
+            lostReceiver = (device, settings, channel)
+            needsManualRestart = true
             return
         }
         open(match, settings: settings)
@@ -2329,16 +2357,8 @@ public final class StationController {
         }
         resumeAfterWake = nil
         log("System woke: reopening \(resume.device.name)")
-        let driver = drivers.first { $0.name == resume.device.driverName }
-        isRecovering = true
-        let generation = streamGeneration
-        Task.detached(priority: .userInitiated) { [weak self] in
-            // USB devices take a moment to come back after wake.
-            try? await Task.sleep(for: .seconds(2))
-            let problem = Self.resetDriver(driver)
-            await self?.finishReopen(device: resume.device, settings: resume.settings, channel: resume.channel,
-                                     attempts: 0, problem: problem, generation: generation)
-        }
+        // USB devices take a moment to come back after wake.
+        reopen(resume, after: .seconds(2))
     }
 
     /// The screens slept or locked. Streaming carries on; just note it.
@@ -2352,7 +2372,7 @@ public final class StationController {
         log("Screens woke")
         // Redraw every waterfall row: the GPU may have dropped what it held.
         displayGeneration += 1
-        if needsManualRestart { restartAfterStall() }
+        if needsManualRestart, openDevice != nil { restartAfterStall() }
     }
 
     func updateSleepBlocker() {

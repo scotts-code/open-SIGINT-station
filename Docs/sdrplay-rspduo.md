@@ -30,6 +30,17 @@ It checks that the installed API's version matches the headers the app was
 built with, and refuses to run if not, because the parameter structures
 would be misread.
 
+## When the samples stop
+
+After 3 s without samples the app restarts the stream by itself. A gap does
+not say whether the SDRplay service is well, and a service that has gone bad
+makes the SDRplay library write past its own list and crash. So the app first
+starts itself a second time, without a window (`--check-sdrplay-service`), and
+that process connects to the service and lists the receivers. If it gets sound
+answers within 5 s, the app connects again and carries on. If it fails, hangs
+or crashes, the app leaves the library alone and says how to restart the
+service. The Restart button then checks again, so the app can stay open.
+
 ## What the driver supports
 
 | Setting | How to set it |
