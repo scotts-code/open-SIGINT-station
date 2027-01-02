@@ -34,18 +34,20 @@ extension StationController {
 
     /// Adds a zone (merging any it overlaps).
     public func addBackgroundZone(_ zone: ClosedRange<Double>) {
-        guard zone.upperBound > zone.lowerBound else { return }
-        var merged = zone
-        var kept: [ClosedRange<Double>] = []
-        for existing in historySettings.backgroundZones {
-            if existing.overlaps(merged) {
-                merged = min(existing.lowerBound, merged.lowerBound) ... max(existing.upperBound, merged.upperBound)
-            } else {
-                kept.append(existing)
+        undoable("Add Background Zone") {
+            guard zone.upperBound > zone.lowerBound else { return }
+            var merged = zone
+            var kept: [ClosedRange<Double>] = []
+            for existing in historySettings.backgroundZones {
+                if existing.overlaps(merged) {
+                    merged = min(existing.lowerBound, merged.lowerBound) ... max(existing.upperBound, merged.upperBound)
+                } else {
+                    kept.append(existing)
+                }
             }
+            kept.append(merged)
+            historySettings.backgroundZones = kept.sorted { $0.lowerBound < $1.lowerBound }
         }
-        kept.append(merged)
-        historySettings.backgroundZones = kept.sorted { $0.lowerBound < $1.lowerBound }
     }
 
     /// Adds the selected box's frequency range as a zone.
@@ -55,11 +57,15 @@ extension StationController {
     }
 
     public func removeBackgroundZone(_ zone: ClosedRange<Double>) {
-        historySettings.backgroundZones.removeAll { $0 == zone }
+        undoable("Remove Background Zone") {
+            historySettings.backgroundZones.removeAll { $0 == zone }
+        }
     }
 
     public func clearBackgroundZones() {
-        historySettings.backgroundZones.removeAll()
+        undoable("Clear Background Zones") {
+            historySettings.backgroundZones.removeAll()
+        }
     }
 
     /// Replaces the zones inside the current span with the quietest steady
@@ -72,8 +78,10 @@ extension StationController {
         guard !found.isEmpty else { return 0 }
         var zones = historySettings.backgroundZones.filter { !$0.overlaps(span) }
         zones += found
-        historySettings.backgroundZones = zones.sorted { $0.lowerBound < $1.lowerBound }
-        historySettings.useBackgroundZones = true
+        undoable("Pick Quiet Zones") {
+            historySettings.backgroundZones = zones.sorted { $0.lowerBound < $1.lowerBound }
+            historySettings.useBackgroundZones = true
+        }
         return found.count
     }
 

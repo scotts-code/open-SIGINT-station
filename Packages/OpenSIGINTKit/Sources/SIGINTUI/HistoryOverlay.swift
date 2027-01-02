@@ -816,7 +816,7 @@ struct SelectionBar: View {
 
     private var discardButton: some View {
         Button("Discard Selection", role: .destructive) { controller.removeSelection(id: selection.id) }
-            .help("Removes \(selection.name) and its raw signal for good, and frees \(StationController.megabytes(selection.heldBytes)). Files you saved from it stay.")
+            .help("Removes \(selection.name) and its raw signal (\(StationController.megabytes(selection.heldBytes))). Undo (⌘Z) brings the box back, with its raw signal for \(StationController.discardedSignalMinutes) minutes. Files you saved from it stay.")
     }
 
     private var hideButton: some View {

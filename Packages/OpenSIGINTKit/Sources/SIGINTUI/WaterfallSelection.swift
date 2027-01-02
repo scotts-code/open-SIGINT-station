@@ -119,8 +119,11 @@ extension StationController {
         var added = WaterfallSelection(id: id, region: region)
         let buffered = bufferCoverage(of: region).availableSeconds
         if let shared, held(shared, covers: region) >= buffered { added.held = shared }
-        selections.append(added)
-        activeSelectionID = id
+        undoable("Draw \(added.name)") {
+            selections.append(added)
+            activeSelectionID = id
+            displayUndo.openBoxes.append(BoxEdit(.drawn, id: id))
+        }
         if added.held == nil, buffered > 0 { hold(region, for: id) }
     }
 
@@ -137,24 +140,27 @@ extension StationController {
         if let top = topLineNumber, newest > top || newest <= top - linesOnScreen { showHistory(topLine: newest + linesOnScreen / 3) }
     }
 
-    /// Removes a box and frees its raw signal. Windows opened on it keep
-    /// what they already show.
+    /// Removes a box. Undo brings it back, for `discardedSignalMinutes` with
+    /// its raw signal. Windows opened on it keep what they already show.
     public func removeSelection(id: Int) {
-        selections.removeAll { $0.id == id }
-        decoders.boxResults[id] = nil
-        if radarWorkspaces[id]?.openWindows == 0 { radarWorkspaces[id] = nil }
-        deactivateSelection(id: id)
+        undoable("Discard \(WaterfallSelection.name(id))") {
+            guard let box = takeAwaySelection(id: id) else { return }
+            displayUndo.openBoxes.append(BoxEdit(.discarded, id: id, box: box))
+        }
     }
 
     /// Takes a box off the waterfall. It keeps its raw signal, its results
     /// and its place in the menus.
     public func hideSelection(id: Int) {
-        guard let i = selections.firstIndex(where: { $0.id == id }) else { return }
-        selections[i].isHidden = true
-        deactivateSelection(id: id)
+        guard let i = selections.firstIndex(where: { $0.id == id }), !selections[i].isHidden else { return }
+        undoable("Hide \(selections[i].name)") {
+            selections[i].isHidden = true
+            deactivateSelection(id: id)
+            displayUndo.openBoxes.append(BoxEdit(.hidden, id: id))
+        }
     }
 
-    private func deactivateSelection(id: Int) {
+    func deactivateSelection(id: Int) {
         guard activeSelectionID == id else { return }
         activeSelectionID = nil
         // Back to live if the view was held only for the selection and has
@@ -165,7 +171,9 @@ extension StationController {
 
     /// Removes every box.
     public func removeAllSelections() {
-        for id in selections.map(\.id) { removeSelection(id: id) }
+        undoable("Discard All Selections") {
+            for id in selections.map(\.id) { removeSelection(id: id) }
+        }
     }
 
     // MARK: Saving them when quitting
@@ -332,8 +340,9 @@ extension StationController {
         let end = min(region.samples.upperBound, held.upperBound)
         guard end > start else { return }
         let directory = mayWriteToDisk(ring, start ..< end) ? heldSignalDirectory : nil
+        makeRoom(for: (end - start) * ring.storage.bytesPerSample, in: directory)
         // Without the disk, the newest part that fits in the memory left.
-        let room = max(heldMemoryLimit - heldSignalBytes.memory, 0) / ring.storage.bytesPerSample
+        let room = memoryForSignals / ring.storage.bytesPerSample
         let reception = source.reception ?? currentReception(sampleRate: region.sampleRate)
         let spare = spareRoom
         holdTask = Task { [weak self] in
@@ -343,11 +352,14 @@ extension StationController {
                 guard room > 0 else { return nil }
                 return try? ring.copy(of: max(start, end - room) ..< end)
             }.value
-            // The box may have been cleared or replaced meanwhile.
-            guard let self, let copy,
-                  let i = self.selections.firstIndex(where: { $0.id == id && $0.region == region }) else { return }
-            self.selections[i].held = HeldSignal(region: region, ring: copy, reception: reception,
-                                                 shortened: !copy.isInFile && end - start > room)
+            guard let self, let copy else { return }
+            let held = HeldSignal(region: region, ring: copy, reception: reception, shortened: !copy.isInFile && end - start > room)
+            if let i = self.selections.firstIndex(where: { $0.id == id && $0.region == region }) {
+                self.selections[i].held = held
+            } else if let box = self.discardedBoxes.first(where: { $0.selection.id == id && $0.selection.region == region }) {
+                // Discarded before the copy was ready.
+                box.selection.held = held
+            }
         }
     }
 
@@ -355,7 +367,8 @@ extension StationController {
     /// read the file themselves until the copy is ready.
     private func hold(_ signal: RecordingSignal, of region: WaterfallRegion, for id: Int) {
         let directory = mayWriteToDisk(signal) ? heldSignalDirectory : nil
-        let room = max(heldMemoryLimit - heldSignalBytes.memory, 0) / signal.storage.bytesPerSample
+        makeRoom(for: signal.bytes, in: directory)
+        let room = memoryForSignals / signal.storage.bytesPerSample
         let reception = currentReception(sampleRate: region.sampleRate)
         let spare = spareRoom
         holdTask = Task { [weak self] in
@@ -366,11 +379,41 @@ extension StationController {
                 newest.samples = max(signal.samples.lowerBound, signal.samples.upperBound - room) ..< signal.samples.upperBound
                 return try? newest.read()
             }.value
-            guard let self, let copy, let i = self.selections.firstIndex(where: { $0.id == id && $0.region == region }) else { return }
-            self.selections[i].held = HeldSignal(region: region, ring: copy, reception: reception,
-                                                 shortened: !copy.isInFile && signal.samples.count > room)
+            guard let self, let copy else { return }
+            let held = HeldSignal(region: region, ring: copy, reception: reception,
+                                  shortened: !copy.isInFile && signal.samples.count > room)
+            if let i = self.selections.firstIndex(where: { $0.id == id && $0.region == region }) {
+                self.selections[i].held = held
+            } else if let box = self.discardedBoxes.first(where: { $0.selection.id == id && $0.selection.region == region }) {
+                // Discarded before the copy was ready.
+                box.selection.held = held
+            }
         }
     }
+
+    /// Copies the raw signal of a box that Undo brought back without it, as
+    /// far as the buffer still has it.
+    func holdAgain(_ selection: WaterfallSelection) {
+        if bufferCoverage(of: selection.region).availableSeconds > 0 { hold(selection.region, for: selection.id) }
+    }
+
+    /// Lets discarded boxes' raw signal go where a new box needs the room.
+    private func makeRoom(for bytes: Int, in directory: URL?) {
+        if let directory, !discardedBoxes.isEmpty {
+            // The system frees a file's space a little after it is let go,
+            // so what was let go counts as free.
+            let used = discardedSignalBytes.disk
+            let spare = spareRoom ?? Self.spareRoom(in: directory)
+            releaseDiscardedSignals(toFit: bytes + 1, isInFile: true) { spare + used - discardedSignalBytes.disk }
+            if spare + used - discardedSignalBytes.disk > bytes { return }
+        } else if directory != nil {
+            return
+        }
+        releaseDiscardedSignals(toFit: min(bytes, heldMemoryLimit), isInFile: false) { memoryForSignals }
+    }
+
+    /// Memory left for the raw signal of boxes.
+    private var memoryForSignals: Int { max(heldMemoryLimit - heldSignalBytes.memory - discardedSignalBytes.memory, 0) }
 
     /// What the source is received with now.
     func currentReception(sampleRate: Double) -> SignalReception {
