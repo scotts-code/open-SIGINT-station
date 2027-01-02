@@ -1728,11 +1728,12 @@ public final class StationController {
         let finish = capture.endRecording()
         var pending = recordingStart
         if waiting > 0.25 {
-            // A slow disk still has some to write: not on the main thread.
+            // A slow disk still has some to write: not on the main thread,
+            // and not behind everything else a busy Mac does.
             let start = pending
             pending = Task { [weak self] in
                 await start?.value
-                let failure = await onDiskThread { () -> Error? in
+                let failure = await onDiskThread(qos: .userInitiated) { () -> Error? in
                     do { try finish(); return nil } catch { return error }
                 }
                 if let failure { self?.errorMessage = failure.localizedDescription }

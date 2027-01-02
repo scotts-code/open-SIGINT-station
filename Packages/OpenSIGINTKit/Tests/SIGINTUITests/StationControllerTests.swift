@@ -36,10 +36,11 @@ final class StationControllerTests: XCTestCase {
     }
 
     /// Waits up to `timeout` seconds for `condition`.
-    private func wait(_ timeout: Double = 5, until condition: () -> Bool) async throws {
+    /// `what` tells, when it takes longer, what it waited for.
+    private func wait(_ timeout: Double = 5, for what: @autoclosure () -> String = "", until condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() {
-            guard Date() < deadline else { return XCTFail("timed out") }
+            guard Date() < deadline else { return XCTFail("timed out after \(timeout) s \(what())") }
             try await Task.sleep(for: .milliseconds(20))
         }
     }
@@ -71,6 +72,16 @@ final class StationControllerTests: XCTestCase {
         XCTAssertNil(controller.receiver)
     }
 
+    /// Where a stopped recording is on its way into its file.
+    private func savingState(_ controller: StationController, atStop backlog: Double) -> String {
+        "for the recording to be saved: "
+            + (controller.recordingStart == nil ? "the buffer is written" : "still writing the buffer")
+            + String(format: ", %.3f s waited for the disk at the stop", backlog)
+            + ", files: " + ((try? FileManager.default.contentsOfDirectory(atPath: directory.appendingPathComponent("Recordings").path)) ?? [])
+                .sorted().joined(separator: ", ")
+            + ", error: " + (controller.errorMessage ?? "none")
+    }
+
     func testRecordingWritesProfilesAndAntenna() async throws {
         let controller = makeController()
         let wire = AntennaProfile(id: "wire", name: "Random wire", type: .randomWire,
@@ -85,10 +96,11 @@ final class StationControllerTests: XCTestCase {
         XCTAssertTrue(controller.isRecording)
         // Live samples after the 100,000 from the buffer, however slow the Mac is.
         try await wait { controller.capture.status().recordedSeconds > 0.05 }
+        let backlog = controller.capture.recordingBacklog()
         controller.stopRecording()
         // On a slow disk the end of the file is written after the call,
         // and a busy Mac takes its time over that.
-        try await wait(60) { controller.savedRecording != nil }
+        try await wait(60, for: savingState(controller, atStop: backlog)) { controller.savedRecording != nil }
         let url = try XCTUnwrap(controller.savedRecording)
         let recording = try SigMFRecording(url: url.appendingPathExtension("sigmf-meta"))
         XCTAssertGreaterThan(recording.sampleCount, 100_000)
@@ -109,8 +121,9 @@ final class StationControllerTests: XCTestCase {
             controller.recordFromBuffer(seconds: 1)
             XCTAssertTrue(controller.isRecording, controller.errorMessage ?? "")
             if milliseconds > 0 { try await Task.sleep(for: .milliseconds(milliseconds)) }
+            let backlog = controller.capture.recordingBacklog()
             controller.stopRecording()
-            try await wait(60) { controller.savedRecording != nil }
+            try await wait(60, for: savingState(controller, atStop: backlog)) { controller.savedRecording != nil }
             let url = try XCTUnwrap(controller.savedRecording)
             let recording = try SigMFRecording(url: url.appendingPathExtension("sigmf-meta"))
             XCTAssertGreaterThanOrEqual(recording.sampleCount, 2_000_000, "stopped after \(milliseconds) ms")
