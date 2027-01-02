@@ -712,6 +712,8 @@ public final class StationController {
     @ObservationIgnored var pendingAutoSaves: [PendingAutoSave] = []
     @ObservationIgnored var autoSaveTimes: [Double] = []
     @ObservationIgnored var streamSession = 0
+    /// Times the waterfall's lines by their samples.
+    @ObservationIgnored var lineClock = SampleClock()
     /// True once raw signal is in the buffer. Menus follow this: it changes
     /// when a source starts or its buffer is emptied, not with every block.
     public internal(set) var hasRawSignal = false
@@ -1095,11 +1097,13 @@ public final class StationController {
             sourceName = device.name
             errorMessage = nil
             dismissedMessage = nil
-            // The single-tuner rate is kept, for a receiver that was left
-            // with both tuners on.
-            let singleTunerRate = savedSource.flatMap { $0.matches(device) ? $0.singleTunerRate : nil }
+            // What the Dual tuner switch goes back to is kept: each tuner's
+            // last settings and the single-tuner rate.
+            let before = savedSource.flatMap { $0.matches(device) ? $0 : nil }
             savedSource = SessionState.Source(driverName: device.driverName, deviceName: device.name, profileID: device.profileID)
-            savedSource?.singleTunerRate = singleTunerRate
+            savedSource?.firstTuner = before?.firstTuner
+            savedSource?.secondTuner = before?.secondTuner
+            savedSource?.singleTunerRate = before?.singleTunerRate
             noteChange("Opened \(device.name): \(Self.describe(channelSettings))")
             scheduleSave()
             refreshAntennas()
@@ -2356,12 +2360,13 @@ public final class StationController {
         let box = SourceBox(receiver)
         Task.detached(priority: .userInitiated) { [weak self] in
             box.receiver.stop()
-            let stream = box.receiver.makeBlockStream()
-            await self?.finishRecovery(box, stream: stream, generation: generation)
+            let queue = BlockQueue()
+            box.receiver.deliver(to: queue)
+            await self?.finishRecovery(box, queue: queue, generation: generation)
         }
     }
 
-    private func finishRecovery(_ box: SourceBox, stream: AsyncStream<IQBlock>, generation: Int) {
+    private func finishRecovery(_ box: SourceBox, queue: BlockQueue, generation: Int) {
         isRecovering = false
         guard generation == streamGeneration, let receiver, receiver === box.receiver else {
             box.receiver.stop()
@@ -2369,19 +2374,20 @@ public final class StationController {
         }
         capture.resetDropCount()
         droppedSamples = 0
-        start(receiver, stream: stream)
+        start(receiver, queue: queue)
     }
 
     // MARK: Processing
 
-    private func start(_ source: any SignalSource, stream existing: AsyncStream<IQBlock>? = nil) {
+    private func start(_ source: any SignalSource, queue existing: BlockQueue? = nil) {
         // A stream started (by hand, after a stall, or again after the Mac
         // woke) shows live lines: a view left scrolled back looked like a
         // waterfall that had stopped.
         goLive()
         resetDisplay()
         beginHistorySession()
-        let stream = existing ?? source.makeBlockStream()
+        let queue = existing ?? BlockQueue()
+        if existing == nil { source.deliver(to: queue) }
         let settingsBox = self.settingsBox
         let detailBox = self.detailBox
         let capture = self.capture
@@ -2403,24 +2409,20 @@ public final class StationController {
 
         processingTask = Task.detached(priority: .userInitiated) { [weak self] in
             // Every tuner's samples go into its ring as they arrive, on a
-            // task that does nothing else, so the ring, recordings and
+            // thread that does nothing else (SampleIntake), so the ring, recordings and
             // decoders never lose samples because the screen work below fell
             // behind. The screen work takes blocks from its own short queue:
             // when it lags, it skips blocks instead.
             let (display, feed) = AsyncStream.makeStream(of: IQBlock.self,
                                                          bufferingPolicy: .bufferingNewest(Self.displayBacklog))
-            let ingest = Task.detached(priority: .userInitiated) {
-                for await block in stream {
-                    blockTimes.arrived()
-                    capture.ingest(block, stream: streamNumber)
-                    feed.yield(block)
-                }
-                feed.finish()
-            }
+            let intake = SampleIntake(queue: queue, engine: capture, stream: streamNumber, taken: { block in
+                blockTimes.arrived()
+                feed.yield(block)
+            }, ended: { feed.finish() })
             // Stopping the screen work (cancelling this task) ends the
-            // display queue, which stops the ingest task at once.
-            feed.onTermination = { _ in ingest.cancel() }
-            defer { ingest.cancel() }
+            // display queue, which stops the intake at once.
+            feed.onTermination = { _ in intake.stop() }
+            defer { intake.stop() }
             // Only a recording played faster than real time is held to the
             // clock; live lines go by samples alone.
             let file = source as? FileSource

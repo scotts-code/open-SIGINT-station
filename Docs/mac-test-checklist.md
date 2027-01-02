@@ -1093,6 +1093,9 @@ relaunch; the dropped-samples count after 30 minutes; the system log.
 - [ ] With one tuner at 6 MS/s, turn Dual tuner on (2 MS/s each), then off: the
   Sample rate pop-up button is back at 6 MS/s. Do it again, but quit and reopen the
   app while Dual tuner is on: turning it off still goes back to 6 MS/s.
+- [ ] Give the two tuners different frequencies and gains, turn Dual tuner off,
+  quit and reopen the app, then turn Dual tuner on: both tuners are back on
+  their own frequency and gain.
 - [ ] With Tuner 1 on an FM broadcast station and Tuner 2 on another band
   (1090 MHz, say), turn Dual tuner off and on and show Tuner 2 straight away,
   without retuning it: it shows its own band at once, not Tuner 1's stations
@@ -1519,7 +1522,7 @@ Not tried on the air yet (2026-12-30).
 
 **Report:** the headline and the check's text for each box, and the saved files.
 
-### C9. Live FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV, ADS-B, FreeDV and HD Radio (Phase 3 and 4 gates, PR 43)
+### C9. Live FT8, FT4, WSPR, Meshtastic, D-STAR, CW, RTTY, PSK31, MFSK16, APRS, SSTV, SELCAL, ADS-B, FreeDV and HD Radio (Phase 3 and 4 gates, PR 43)
 
 Open the Decoders window (Decode > Decoders Window…, ⇧⌘K) for these, except the first
 three steps, which need only the main window.
@@ -1529,8 +1532,9 @@ The Decode menu is right after the Listen menu.
   line named Decode should be at the bottom of the main window. In Add Decoder, FT8 should be
   under "Can run now" with "at 7.074 MHz", and ADS-B under "Nothing to read here
   now". Choose FT8: a violet tab should open and messages should come every 15 s,
-  the newest at the bottom, and no window should open. Scroll up in the text: it should stay
-  where you put it when new messages come. Add RTTY, go back and forth between the tabs, press
+  the newest at the top, and no window should open. Scroll down in the text: it should stand
+  still when new messages come, and "Show 3 New" should appear and go back to the top. Same in
+  the Decoders window's Messages list. Add RTTY, go back and forth between the tabs, press
   Listen Here on FT8 (Listen should go to 7.074 MHz), then press Stop.
 - [ ] **Decode panel, size:** drag its top edge, double-click the edge, fold it with the
   triangle, hide it with View > Decode Panel, then click a violet name above the waterfall:
@@ -1681,6 +1685,9 @@ The Decode menu is right after the Listen menu.
   145.050 MHz: the list should show it beside 144.390. In Decode > Where Decoders Look,
   set APRS to Standard frequencies: 145.050 and its violet mark should go, and stay away
   when Listen moves.
+- [ ] **APRS, no waiting:** with Live FT8, FT4, CW, PSK31 and SSTV on as well, watch
+  144.390 MHz in the waterfall. A packet should be listed 1 to 3 seconds after its
+  burst appears, and each one only once.
 - [ ] **APRS, voice:** put the Listen frequency on an FM voice repeater in the 2 m
   band with Live APRS on, for a few minutes. No packet should appear.
 - [ ] **APRS in a box:** box one packet burst, about 1 second, and use Decode > Decode
@@ -1688,7 +1695,7 @@ The Decode menu is right after the Listen menu.
 - [ ] **A recording after Tuner 2:** in dual tuner mode show Tuner 2, then open a
   recording. It should draw, sound and decode at once. Open the receiver again:
   Tuner 2 should still be the one shown.
-- [ ] **SSTV (not tried on the air yet, 2026-12-31):** Listen on 14.230 MHz, mode USB, filter 2.7 kHz or wider.
+- [ ] **SSTV (part of a picture read on the air 2027-01-01, a whole one not yet):** Listen on 14.230 MHz, mode USB, filter 2.7 kHz or wider.
   Turn on Decode > Live SSTV Pictures. Open the Decoders window on the
   Pictures tab. When you hear the fast ticking warble of a picture, it should grow
   line by line, with its mode under it. Afternoons and weekends are busiest.
@@ -1696,7 +1703,10 @@ The Decode menu is right after the Listen menu.
   tabs, from Messages to Outside Decoder, should stay in view. The Pictures tab's
   status lines should be about SSTV only.
 - [ ] **SSTV while tuning:** during a picture, move the Listen frequency a few
-  kilohertz away and back. The picture should go on to its end.
+  kilohertz away and back, also with a picture that is not on a standard frequency. The picture should go on to its end.
+- [ ] **SSTV, standard frequencies:** tune near 14.230 MHz, turn on Live SSTV Pictures
+  and put Listen 5 kHz or more away. A picture sent on 14.230 MHz should still appear,
+  and go on when Listen moves. The Pictures tab's status line says SSTV 14.230 MHz.
 - [ ] **SSTV, keep it:** press Save Picture… and open the PNG file. Press Copy and
   paste it in Notes. Remove takes only that picture away.
 - [ ] **SSTV in a box:** box a whole picture and use Decode > Decode Selection > SSTV
@@ -1705,6 +1715,16 @@ The Decode menu is right after the Listen menu.
   picture should appear.
 - [ ] **SSTV from the space station:** when ARISS announces pictures, tune near 145.800 MHz at
   2 MS/s during a pass, with Live SSTV Pictures on.
+- [ ] **SELCAL, live (read from a recording, not yet live):** tune to 8.9 MHz and turn on
+  Decode > Live SELCAL Aircraft Calls. The Decode bar should mark 8.815 to 8.965 MHz and
+  the panel's tab should say it is listening. Put Listen on 8.846 MHz, USB. After two pairs
+  of tones, a code such as AB-CD should be listed within about 4 s, with its time and the channel's
+  frequency. Voice should list nothing.
+- [ ] **SELCAL in a box:** box both pairs of tones and use Decode > Decode Selection >
+  SELCAL (Aircraft Calls). The code should show under the box.
+- [ ] **Band plan on HF:** with Expected Modes and Channels on, look at 8.8 to 9 MHz: "USB
+  voice, SELCAL" and the oceanic routes, such as Caribbean at 8.846 MHz. At 6 MHz it should say AM,
+  at 7.2 MHz LSB and at 14.2 MHz USB.
 - [ ] **FT8 while tuning:** with Live FT8 and one of the text decoders on, move the
   Listen frequency a few times. No FT8 message should be listed twice.
 - [ ] **D-STAR bands:** move the Listen frequency to 143 MHz. The window should say

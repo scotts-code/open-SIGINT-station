@@ -196,15 +196,16 @@ public final class SDRplayReceiver: ReceiverSource, OverloadReporting, AGCGainRe
     public var overloadReports: Int { sink.overloadReports }
     public var agcGainReductionDB: [Int: Double] { sink.agcGainReduction }
 
-    public func makeBlockStream() -> AsyncStream<IQBlock> {
+    public func makeBlockStream() -> AsyncStream<IQBlock> { blockStream() }
+
+    public func deliver(to outlet: any BlockOutlet) {
         stop()
-        let (stream, continuation) = AsyncStream.makeStream(of: IQBlock.self, bufferingPolicy: .bufferingNewest(64))
-        sink.attach(continuation)
+        sink.attach(outlet)
         let generation = lock.withLock { () -> Int in
             self.generation += 1
             return self.generation
         }
-        continuation.onTermination = { [weak self] _ in self?.stop(generation: generation) }
+        outlet.onTermination { [weak self] in self?.stop(generation: generation) }
         do {
             try lock.withLock {
                 if currentState == .closed { throw ReceiverError.closed }
@@ -214,7 +215,6 @@ public final class SDRplayReceiver: ReceiverSource, OverloadReporting, AGCGainRe
         } catch {
             sink.fail(error.localizedDescription)
         }
-        return stream
     }
 
     public var lastGainChangeTiming: GainChangeTiming? {
@@ -305,7 +305,7 @@ public final class SDRplayReceiver: ReceiverSource, OverloadReporting, AGCGainRe
 /// The receiver keeps it alive for as long as a session can call it.
 final class StreamSink: @unchecked Sendable {
     private let lock = NSLock()
-    private var continuation: AsyncStream<IQBlock>.Continuation?
+    private var outlet: (any BlockOutlet)?
     private var frequencies: [Double] = []
     private var sampleRate = 0.0
     private var overloadedSet: Set<Int> = []
@@ -327,8 +327,8 @@ final class StreamSink: @unchecked Sendable {
     var agcGainReduction: [Int: Double] { lock.withLock { agcReduction } }
     var failure: String? { lock.withLock { failureMessage } }
 
-    func attach(_ continuation: AsyncStream<IQBlock>.Continuation) {
-        lock.withLock { self.continuation = continuation }
+    func attach(_ outlet: any BlockOutlet) {
+        lock.withLock { self.outlet = outlet }
         tagger.reset()
     }
 
@@ -344,14 +344,14 @@ final class StreamSink: @unchecked Sendable {
     }
 
     func deliver(channel: Int, samples: UnsafeBufferPointer<Float>, startIndex: Int) {
-        let (continuation, frequency, rate) = lock.withLock { () -> (AsyncStream<IQBlock>.Continuation?, Double?, Double) in
-            (self.continuation, frequencies.indices.contains(channel) ? frequencies[channel] : nil, sampleRate)
+        let (outlet, frequency, rate) = lock.withLock { () -> ((any BlockOutlet)?, Double?, Double) in
+            (self.outlet, frequencies.indices.contains(channel) ? frequencies[channel] : nil, sampleRate)
         }
-        guard let continuation else { return }
+        guard let outlet else { return }
         let tags = tagger.tags(channel: channel, startIndex: startIndex, count: samples.count / 2,
                                centerFrequency: frequency, sampleRate: rate)
-        continuation.yield(IQBlock(samples: Array(samples), sampleRate: rate, centerFrequency: frequency,
-                                   startIndex: startIndex, channel: channel, tags: tags))
+        outlet.yield(IQBlock(samples: Array(samples), sampleRate: rate, centerFrequency: frequency,
+                             startIndex: startIndex, channel: channel, tags: tags))
     }
 
     func overload(channel: Int, detected: Bool) {
@@ -386,12 +386,12 @@ final class StreamSink: @unchecked Sendable {
     }
 
     func fail(_ message: String) {
-        let continuation = lock.withLock { () -> AsyncStream<IQBlock>.Continuation? in
+        let outlet = lock.withLock { () -> (any BlockOutlet)? in
             failureMessage = message
-            defer { self.continuation = nil }
-            return self.continuation
+            defer { self.outlet = nil }
+            return self.outlet
         }
-        continuation?.finish()
+        outlet?.finish()
     }
 
     func clearFailure() {
@@ -400,11 +400,11 @@ final class StreamSink: @unchecked Sendable {
     }
 
     func finish() {
-        let continuation = lock.withLock { () -> AsyncStream<IQBlock>.Continuation? in
-            defer { self.continuation = nil }
-            return self.continuation
+        let outlet = lock.withLock { () -> (any BlockOutlet)? in
+            defer { self.outlet = nil }
+            return self.outlet
         }
-        continuation?.finish()
+        outlet?.finish()
     }
 }
 

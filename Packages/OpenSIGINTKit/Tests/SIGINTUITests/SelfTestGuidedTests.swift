@@ -333,21 +333,17 @@ private final class PluggableReceiver: ReceiverSource, @unchecked Sendable {
     var channelSettings: [ReceiverSettings] { inner.channelSettings }
     func apply(_ settings: [ReceiverSettings]) throws { try inner.apply(settings) }
 
+    func makeBlockStream() -> AsyncStream<IQBlock> { blockStream() }
+
     /// Nothing comes while the cable is out, nor later from a stream that
     /// was running when it was pulled.
-    func makeBlockStream() -> AsyncStream<IQBlock> {
-        let blocks = inner.makeBlockStream(), cables = cables
-        return AsyncStream { continuation in
-            let task = Task.detached {
-                var pulled = false
-                for await block in blocks {
-                    pulled = pulled || !cables.usb
-                    if !pulled { continuation.yield(block) }
-                }
-                continuation.finish()
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
+    func deliver(to outlet: any BlockOutlet) {
+        let cables = cables
+        var pulled = false
+        inner.deliver(to: ChangingOutlet(outlet) { block in
+            pulled = pulled || !cables.usb
+            return pulled ? nil : block
+        })
     }
 
     func stop() { inner.stop() }
