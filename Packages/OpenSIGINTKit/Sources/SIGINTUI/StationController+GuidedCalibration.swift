@@ -156,8 +156,8 @@ extension StationController {
         restoreAfterGuided()
         guard let conditions = CalibrationConditions(receiverID: profile.id, chainID: nil, settings: base) else { return }
         let calibrations = plan.calibrations(from: run.readings, base: conditions, lnaOption: Self.lnaStateOption)
-        for calibration in calibrations {
-            try? profileStore.save(calibration)
+        receivers.updateOpen { file in
+            for calibration in calibrations { file.levelCalibrations.keep(calibration) }
         }
         refreshCalibration()
         let bad = run.readings.filter { $0.problem != nil }.count
@@ -230,7 +230,7 @@ extension StationController {
         if let response = PassbandResponse.from(readings: points, receiverID: profile.id, inputName: settings.inputName,
                                                 sampleRate: settings.sampleRate, bandwidthKHz: Self.ifBandwidthKHz(settings),
                                                 unitName: calibrationUnitName, measuredAtHz: frequencyHz) {
-            try? profileStore.save(response)
+            receivers.updateOpen { $0.passbandResponses.keep(response) }
             refreshCalibration()
             let usable = response.usableFraction().map { String(format: " Flat within 1 dB over %.0f %% of the band.", $0 * 100) } ?? ""
             run.message = String(format: "Saved the passband shape for %g MS/s.", settings.sampleRate / 1e6) + usable + " Turn the source off."
@@ -242,7 +242,7 @@ extension StationController {
     }
 
     public func deletePassbandResponse(id: UUID) {
-        do { try profileStore.deletePassbandResponse(id: id) } catch { errorMessage = error.localizedDescription }
+        receivers.updateOpen { $0.passbandResponses.removeAll { $0.id == id } }
         refreshCalibration()
     }
 

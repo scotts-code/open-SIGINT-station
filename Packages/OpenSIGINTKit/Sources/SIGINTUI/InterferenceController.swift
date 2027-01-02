@@ -103,7 +103,6 @@ public final class InterferenceController {
     @ObservationIgnored private var held: [Int: Int] = [:]
     @ObservationIgnored weak var station: StationController?
     @ObservationIgnored private let settingsURL: URL?
-    @ObservationIgnored private let ownLinesURL: URL?
     @ObservationIgnored private let namedSourcesURL: URL?
     /// Rows named since they were found: comb id to source id. What they
     /// drift to is still that source.
@@ -124,13 +123,12 @@ public final class InterferenceController {
     ///   nil keeps everything in memory (tests).
     public init(directory: URL?) {
         settingsURL = directory?.appendingPathComponent("interference.json")
-        ownLinesURL = directory?.appendingPathComponent("receiver-own-lines.json")
         namedSourcesURL = directory?.appendingPathComponent("noise-sources.json")
         func load<T: Decodable>(_ type: T.Type, _ url: URL?) -> T? {
             url.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(type, from: $0) }
         }
         settings = load(InterferenceSettings.self, settingsURL) ?? InterferenceSettings()
-        ownLines = load(ReceiverOwnLines.self, ownLinesURL) ?? ReceiverOwnLines()
+        ownLines = ReceiverOwnLines()
         namedSources = load([NamedNoiseSource].self, namedSourcesURL) ?? []
     }
 
@@ -511,7 +509,27 @@ public final class InterferenceController {
         guard let receiver = station?.activeProfile?.id else { return }
         ownLines.learn(report.receiverLines + report.receiverCombs.flatMap(\.allLines), receiver: receiver, tunedTo: measurement.centerFrequency,
                        sampleRate: measurement.sampleRate)
-        Self.save(ownLines, to: ownLinesURL)
+        keepOwnLines(receiver)
+    }
+
+    /// Takes over what the file of the receiver now in use holds.
+    func load(_ file: ReceiverFile?) {
+        guard let file else { return }
+        let found = ReceiverOwnLines(receiver: file.profileID, lines: file.ownLines, patterns: file.patterns)
+        guard found != ownLines else { return }
+        ownLines = found
+        ownCarriers = []
+        madeLines = []
+        updateLoop()
+    }
+
+    private func keepOwnLines(_ receiver: String) {
+        // For a recording of another model there is no file to keep them in.
+        guard station?.receivers.open?.profileID == receiver else { return }
+        station?.receivers.updateOpen {
+            $0.ownLines = ownLines.byReceiver[receiver] ?? []
+            $0.patterns = ownLines.patterns[receiver] ?? []
+        }
     }
 
     /// The rules saved for the receiver in use.
@@ -520,7 +538,7 @@ public final class InterferenceController {
     func save(_ pattern: ClockPattern) {
         guard let receiver = station?.activeProfile?.id else { return }
         ownLines.add(pattern, receiver: receiver)
-        Self.save(ownLines, to: ownLinesURL)
+        keepOwnLines(receiver)
         updateLoop()
         station?.log("Saved a pattern of the receiver's own lines: \(InterferenceFormat.pattern(pattern))")
     }
@@ -529,7 +547,7 @@ public final class InterferenceController {
         guard let receiver = station?.activeProfile?.id else { return }
         ownLines.remove(pattern: pattern.id, receiver: receiver)
         madeLines.removeAll { $0.pattern?.id == pattern.id }
-        Self.save(ownLines, to: ownLinesURL)
+        keepOwnLines(receiver)
         updateLoop()
     }
 
@@ -541,7 +559,7 @@ public final class InterferenceController {
         ownLines.forget(receiver: receiver)
         ownCarriers = []
         madeLines.removeAll { $0.pattern == nil }
-        Self.save(ownLines, to: ownLinesURL)
+        keepOwnLines(receiver)
     }
 
     /// Keeps what a birdie hunt found.
@@ -550,7 +568,7 @@ public final class InterferenceController {
         for pattern in result.patterns { ownLines.add(pattern, receiver: receiver) }
         // One seen from two tunings is known to stay put.
         for seen in result.steadyByTuning { ownLines.learn(seen.lines, receiver: receiver, tunedTo: seen.center, sampleRate: result.sampleRate) }
-        Self.save(ownLines, to: ownLinesURL)
+        keepOwnLines(receiver)
         updateLoop()
         station?.log("Saved from the birdie hunt: \(result.patterns.count) patterns, \(result.steady.count) steady lines")
     }

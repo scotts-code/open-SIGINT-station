@@ -7,6 +7,7 @@ import Observation
 import SIGINTAudio
 import SIGINTDisplay
 import SIGINTMeasure
+import SIGINTStation
 
 /// How the notches the user placed are used. Kept with the Listen settings.
 public struct PlacedNotchUse: Equatable, Codable, Sendable {
@@ -21,8 +22,10 @@ public struct PlacedNotchUse: Equatable, Codable, Sendable {
     public init() {}
 }
 
-/// The notches the user placed, kept for each receiver model: fixed radio
-/// frequencies, wherever the receiver is tuned.
+/// The notches the user placed, kept in each receiver's file: fixed radio
+/// frequencies, wherever the receiver is tuned. For a recording they are
+/// those of its receiver model, or of `notches.json` when the user has no
+/// such receiver.
 @MainActor
 @Observable
 public final class NotchController {
@@ -53,7 +56,17 @@ public final class NotchController {
     /// - Parameter directory: nil keeps everything in memory (tests).
     public init(directory: URL?) {
         url = directory?.appendingPathComponent("notches.json")
-        byReceiver = url.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode([String: [PlacedNotch]].self, from: $0) } ?? [:]
+        byReceiver = url.map(Self.read) ?? [:]
+    }
+
+    private nonisolated static func read(_ url: URL) -> [String: [PlacedNotch]] {
+        (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode([String: [PlacedNotch]].self, from: $0) } ?? [:]
+    }
+
+    func attach(_ station: StationController) {
+        self.station = station
+        // For playing back a recording before a receiver is opened.
+        for model in Set(station.receivers.files.map(\.profileID)) { load(station.receivers.file(model: model)) }
     }
 
     private var key: String { station?.activeProfile?.id ?? Self.recordingKey }
@@ -124,8 +137,25 @@ public final class NotchController {
         station?.updateSound()
     }
 
+    /// Takes over what a receiver's file holds.
+    func load(_ file: ReceiverFile?) {
+        guard let file else { return }
+        byReceiver[file.profileID] = file.notches.isEmpty ? nil : file.notches
+        selected = nil
+    }
+
     private func save() {
-        guard let url, let data = try? JSONEncoder().encode(byReceiver) else { return }
+        let key = key
+        if let file = station?.receivers.file(model: key) {
+            station?.receivers.update(file.id) { $0.notches = byReceiver[key] ?? [] }
+            return
+        }
+        // Only the changed entry: what older versions saved for the user's
+        // receivers stays there as a backup.
+        guard let url else { return }
+        var kept = Self.read(url)
+        kept[key] = byReceiver[key]
+        guard let data = try? JSONEncoder().encode(kept) else { return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: url, options: .atomic)
     }

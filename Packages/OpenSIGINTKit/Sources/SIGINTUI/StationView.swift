@@ -123,6 +123,7 @@ public struct StationView: View {
             OpenAnalysisPanel(controller: controller) { controller.showingOpenAnalysis = false }
         }
         .memorySheets(controller)
+        .receiverQuestion(controller)
         .sheet(item: $controller.pendingRawImport) { draft in
             RawImportSheet(controller: controller, draft: draft)
         }
@@ -692,10 +693,10 @@ private struct SourceSection: View {
                             Button {
                                 controller.open(device)
                             } label: {
-                                if controller.receiver != nil && controller.sourceName == device.name {
-                                    Label(device.name, systemImage: "checkmark")
+                                if controller.receiver != nil && controller.openDevice == device {
+                                    Label(controller.receivers.label(device), systemImage: "checkmark")
                                 } else {
-                                    Text(device.name)
+                                    Text(controller.receivers.label(device))
                                 }
                             }
                         }

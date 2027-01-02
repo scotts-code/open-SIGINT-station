@@ -20,7 +20,7 @@ These stay in `~/Library/Application Support/open-SIGINT-station`, because the
 app needs them at every launch, whether or not a disk is connected:
 
 - settings, and what was open last time (including "Last session (not saved)")
-- receiver and antenna profiles and calibrations, which can hold serial numbers
+- a [file for each receiver](receiver-files.md), and antenna profiles and signal chains
 - logs, the carrier history, scan results and background surveys
 
 ## Files you already have

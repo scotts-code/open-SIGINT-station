@@ -847,6 +847,8 @@ public final class StationController {
 
     @ObservationIgnored public let drivers: [any ReceiverDriver]
     @ObservationIgnored public let profileStore: ProfileStore
+    /// The user's receivers, one file for each.
+    @ObservationIgnored public let receivers: ReceiverDesk
     /// Where recordings, reports and saved analyses go.
     @ObservationIgnored public let saveFolder: SaveFolder
     @ObservationIgnored private let settingsBox = LockedBox(WaterfallSettings())
@@ -978,7 +980,11 @@ public final class StationController {
         selfTest = SelfTestController(directory: sessionURL?.deletingLastPathComponent())
         notches = NotchController(directory: sessionURL?.deletingLastPathComponent())
         self.drivers = drivers
-        profileStore = ProfileStore(directory: profileDirectory)
+        let profileStore = ProfileStore(directory: profileDirectory)
+        self.profileStore = profileStore
+        receivers = ReceiverDesk(directory: profileDirectory.appendingPathComponent("Receivers", isDirectory: true)) { model in
+            .read(profileID: model, profiles: profileStore, session: sessionURL?.deletingLastPathComponent())
+        }
         saveFolder = SaveFolder(libraryRecordings: recordingsDirectory,
                                 fileURL: sessionURL?.deletingLastPathComponent().appendingPathComponent("save-folder.json"))
         history = WaterfallHistory(capacity: historyRows)
@@ -997,7 +1003,10 @@ public final class StationController {
         decoders.attach(self)
         chirps.attach(self)
         interference.attach(self)
-        notches.station = self
+        receivers.onSwitch = { [weak self] in self?.receiverFileChanged() }
+        receivers.onProblem = { [weak self] in self?.errorMessage = $0 }
+        for name in receivers.unreadable { log("The receiver file \(name) could not be read. It was left as it is.") }
+        notches.attach(self)
         selfTest.attach(self)
         signalCheck.station = self
     }
@@ -1044,9 +1053,21 @@ public final class StationController {
     @discardableResult
     public func reopenLastReceiver() -> Bool {
         guard sourceName == nil, let saved = savedSource, saved.autoOpen != false,
-              let device = catalog.flatMap(\.devices).first(where: saved.matches) else { return false }
+              let device = attached(saved) else { return false }
         open(device)
         return receiver != nil
+    }
+
+    /// The receiver used last, if it is attached: that one, rather than
+    /// another of its model.
+    private func attached(_ saved: SessionState.Source) -> ReceiverDeviceInfo? {
+        let matching = catalog.flatMap(\.devices).filter(saved.matches)
+        return matching.first { identify($0).id == saved.receiverFile } ?? matching.first
+    }
+
+    private func identify(_ device: ReceiverDeviceInfo) -> ReceiverFile {
+        let lastUse = savedSource.flatMap { $0.matches(device) && $0.receiverFile == nil ? $0.lastUse : nil }
+        return receivers.identify(device, isAmbiguous: isAmbiguous(device), lastUse: lastUse)
     }
 
     /// Opens the receiver used last, for a scheduled session: like
@@ -1056,7 +1077,7 @@ public final class StationController {
         if receiver != nil { return true }
         guard sourceName == nil, let saved = savedSource else { return false }
         scanReceivers()
-        guard let device = catalog.flatMap(\.devices).first(where: saved.matches) else { return false }
+        guard let device = attached(saved) else { return false }
         open(device)
         return receiver != nil
     }
@@ -1086,21 +1107,31 @@ public final class StationController {
 
     /// Opens a receiver and starts streaming.
     public func open(_ device: ReceiverDeviceInfo, settings: [ReceiverSettings]? = nil) {
+        open(device, settings: settings, savingLastUse: true)
+    }
+
+    /// - Parameter savingLastUse: false when the settings in use belong to
+    ///   another receiver than the one whose file was just chosen.
+    func open(_ device: ReceiverDeviceInfo, settings: [ReceiverSettings]? = nil, savingLastUse: Bool) {
+        if savingLastUse { noteLastUse() }
+        let file = identify(device)
         // The last settings used with this receiver, if none are given.
-        if settings == nil, let saved = savedSource, saved.matches(device), let last = saved.channelSettings {
-            open(device, settings: last)
+        if settings == nil, let last = file.lastUse {
+            open(device, settings: last.channelSettings, savingLastUse: false)
             if receiver != nil {
-                if let channel = saved.displayedChannel, channelSettings.indices.contains(channel) { displayedChannel = channel }
+                if let channel = last.displayedChannel, channelSettings.indices.contains(channel) { displayedChannel = channel }
                 return
             }
             // They no longer suit it: fall through to the defaults.
         }
-        close()
+        close(savingLastUse: false)
         guard let driver = drivers.first(where: { $0.name == device.driverName }) else {
             errorMessage = "No driver for \(device.name)."
             return
         }
-        let saved = try? profileStore.receiver(id: device.profileID)
+        var saved = try? profileStore.receiver(id: device.profileID)
+        // The saved profile is the model's: the clock is this receiver's own.
+        if saved != nil { saved?.frequencyReference = file.frequencyReference ?? ReceiverProfile.builtIn(id: device.profileID)?.frequencyReference }
         let profile = saved ?? ReceiverProfile.builtIn(id: device.profileID)
         let starting = settings ?? Self.startingSettings(for: profile ?? .rspduo)
         do {
@@ -1116,14 +1147,15 @@ public final class StationController {
             dismissedMessage = nil
             // What the Dual tuner switch goes back to is kept: each tuner's
             // last settings and the single-tuner rate.
-            let before = savedSource.flatMap { $0.matches(device) ? $0 : nil }
             savedSource = SessionState.Source(driverName: device.driverName, deviceName: device.name, profileID: device.profileID)
-            savedSource?.firstTuner = before?.firstTuner
-            savedSource?.secondTuner = before?.secondTuner
-            savedSource?.singleTunerRate = before?.singleTunerRate
+            savedSource?.receiverFile = file.id
+            savedSource?.firstTuner = file.lastUse?.firstTuner
+            savedSource?.secondTuner = file.lastUse?.secondTuner
+            savedSource?.singleTunerRate = file.lastUse?.singleTunerRate
             noteChange("Opened \(device.name): \(Self.describe(channelSettings))")
             scheduleSave()
-            refreshAntennas()
+            // This also looks up its antenna, chain and calibration.
+            receivers.opened(device, file: file, isAmbiguous: isAmbiguous(device), mayAsk: !selfTest.isRunning)
             keepVFOInTunedSpan()
             start(receiver)
             updateSpeaker()
@@ -1553,7 +1585,10 @@ public final class StationController {
     }
 
     /// Stops the source and releases the receiver.
-    public func close() {
+    public func close() { close(savingLastUse: true) }
+
+    private func close(savingLastUse: Bool) {
+        if savingLastUse { noteLastUse() }
         abandonBrowsing()
         selfTest.receiverWillClose()
         signalCheck.receiverWillClose()
@@ -1613,25 +1648,21 @@ public final class StationController {
 
     public func refreshAntennas() {
         antennas = (try? profileStore.antennas()) ?? []
-        guard let profile = receiver?.profile, let input = displayedSettings?.inputName else {
+        guard receiver != nil, let input = displayedSettings?.inputName else {
             activeAntenna = nil
             refreshCalibration()
             return
         }
-        activeAntenna = try? profileStore.activeAntenna(receiverID: profile.id, inputName: input)
+        activeAntenna = receivers.open?.antennas[input].flatMap { id in antennas.first { $0.id == id } }
         refreshCalibration()
     }
 
     /// Puts an antenna on the displayed channel's input in one action (AN-03).
     public func switchAntenna(to antennaID: String) {
-        guard let profile = receiver?.profile, let input = displayedSettings?.inputName else { return }
-        do {
-            try profileStore.switchAntenna(to: antennaID, receiverID: profile.id, inputName: input)
-            refreshAntennas()
-            capture.settingsChanged(channelSettings, antenna: activeAntenna)
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        guard receiver != nil, let input = displayedSettings?.inputName else { return }
+        receivers.updateOpen { $0.antennas[input] = antennaID }
+        refreshAntennas()
+        capture.settingsChanged(channelSettings, antenna: activeAntenna)
     }
 
     public func saveAntenna(_ antenna: AntennaProfile) {
@@ -1981,15 +2012,8 @@ public final class StationController {
         // the settings from before it until they are back.
         guard !selfTest.isRunning else { return }
         saveCarrierMemory()
+        noteLastUse()
         guard let sessionURL else { return }
-        if receiver != nil {
-            savedSource?.channelSettings = channelSettings
-            savedSource?.displayedChannel = displayedChannel
-            if channelSettings.count > 1 {
-                savedSource?.firstTuner = channelSettings[0]
-                savedSource?.secondTuner = channelSettings[1]
-            }
-        }
         // The analysis band, background zones and markers belong to analyses
         // (File > Save Analysis), not to every launch.
         var state = SessionState(source: savedSource, waterfall: waterfall, analysisBand: nil, audio: audio,
@@ -2012,6 +2036,20 @@ public final class StationController {
         } catch {
             // Not worth interrupting the user for; the next change tries again.
         }
+    }
+
+    /// Keeps how the receiver is used now, in the session and in its file.
+    private func noteLastUse() {
+        guard !selfTest.isRunning else { return }
+        if receiver != nil, !channelSettings.isEmpty {
+            savedSource?.channelSettings = channelSettings
+            savedSource?.displayedChannel = displayedChannel
+            if channelSettings.count > 1 {
+                savedSource?.firstTuner = channelSettings[0]
+                savedSource?.secondTuner = channelSettings[1]
+            }
+        }
+        if let id = savedSource?.receiverFile, let use = savedSource?.lastUse { receivers.update(id) { $0.lastUse = use } }
     }
 
     /// Remembers `settings` as the last ones used with the receiver, open or
@@ -2850,6 +2888,16 @@ struct SessionState: Codable {
         /// The sample rate from before dual-tuner mode was turned on, for
         /// turning it off again: both tuners share a rate of their own.
         var singleTunerRate: Double?
+        /// The receiver's own file (`ReceiverFile`), which holds the
+        /// settings too. Not in sessions saved before there were files.
+        var receiverFile: UUID?
+
+        var lastUse: ReceiverFile.LastUse? {
+            channelSettings.map {
+                ReceiverFile.LastUse(channelSettings: $0, displayedChannel: displayedChannel, firstTuner: firstTuner,
+                                     secondTuner: secondTuner, singleTunerRate: singleTunerRate)
+            }
+        }
 
         func matches(_ device: ReceiverDeviceInfo) -> Bool {
             device.driverName == driverName && (device.name == deviceName || device.profileID == profileID)

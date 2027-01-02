@@ -35,6 +35,8 @@ Workspaces/
 *.receiver.json
 *.component.json
 *.chain.json
+*.receiver-file.json
+receiver-code-key
 chain-assignments.json
 level-calibrations.json
 # The station location used for satellite Doppler (SIGINTOrbit)

@@ -1054,7 +1054,7 @@ struct ReferenceView: View {
                 Text("Open a receiver to set its frequency reference.")
                     .foregroundStyle(.secondary)
             }
-            ReferenceEditor(draft: $draft, receiverIDs: receiverIDs)
+            ReferenceEditor(draft: $draft, clockOwners: controller.clockOwners)
             Section {
                 HStack {
                     Spacer()
@@ -1069,14 +1069,6 @@ struct ReferenceView: View {
         .onAppear(perform: load)
     }
 
-    private var receiverIDs: [String] {
-        let saved = (try? controller.profileStore.receivers().map(\.id)) ?? []
-        let own = controller.receiver?.profile.id
-        return ([ReceiverProfile.rspduo.id] + saved).filter { $0 != own }.reduce(into: [String]()) { list, id in
-            if !list.contains(id) { list.append(id) }
-        }
-    }
-
     private func load() {
         guard !loaded, let current = controller.currentFrequencyReference else { return }
         draft = current
@@ -1086,7 +1078,7 @@ struct ReferenceView: View {
 
 struct ReferenceEditor: View {
     @Binding var draft: FrequencyReference
-    let receiverIDs: [String]
+    let clockOwners: [(id: String, name: String)]
 
     var body: some View {
         Section("Clock") {
@@ -1099,8 +1091,8 @@ struct ReferenceEditor: View {
             if draft.source == .shared {
                 Picker("Same clock as", selection: sharedID) {
                     Text("Choose").tag("")
-                    ForEach(receiverIDs, id: \.self) { id in
-                        Text(id).tag(id)
+                    ForEach(clockOwners, id: \.id) { owner in
+                        Text(owner.name).tag(owner.id)
                     }
                 }
             } else {
@@ -1258,7 +1250,7 @@ struct LevelCalibrationView: View {
         guard let conditions = controller.calibrationConditions else {
             return "Open a receiver and set a fixed gain: a level calibration holds only for fixed gain."
         }
-        var parts = [conditions.receiverID]
+        var parts = [controller.receivers.open?.name ?? conditions.receiverID]
         if let input = conditions.inputName { parts.append(input) }
         if let gain = conditions.gainDB { parts.append(String(format: "gain %.0f dB", gain)) }
         parts.append("chain: " + (controller.activeChain?.name ?? "none"))

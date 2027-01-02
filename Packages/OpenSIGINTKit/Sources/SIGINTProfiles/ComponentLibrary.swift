@@ -263,8 +263,7 @@ extension ProfileStore {
     /// same conditions.
     public func save(_ calibration: LevelCalibration) throws {
         var all = try levelCalibrations()
-        all.removeAll { $0.id == calibration.id || ($0.tier == calibration.tier && $0.conditions.matches(calibration.conditions)) }
-        all.append(calibration)
+        all.keep(calibration)
         try writeFile(all, name: Self.levelCalibrationsFile)
     }
 
@@ -278,10 +277,7 @@ extension ProfileStore {
     /// A calibration made at the receiver input with no chain recorded (as
     /// the guided calibration saves them) holds whatever chain is in front.
     public func bestLevelCalibration(for conditions: CalibrationConditions) throws -> LevelCalibration? {
-        try levelCalibrations().filter { $0.applies(to: conditions) }.max { a, b in
-            if a.tier != b.tier { return a.tier < b.tier }
-            return (a.date ?? .distantPast) < (b.date ?? .distantPast)
-        }
+        try levelCalibrations().best(for: conditions)
     }
 
     // MARK: Passband responses
@@ -293,11 +289,7 @@ extension ProfileStore {
     /// Saves a passband response, replacing any for the same settings.
     public func save(_ response: PassbandResponse) throws {
         var all = try passbandResponses()
-        all.removeAll {
-            $0.id == response.id || $0.matches(receiverID: response.receiverID, inputName: response.inputName,
-                                               sampleRate: response.sampleRate, bandwidthKHz: response.bandwidthKHz)
-        }
-        all.append(response)
+        all.keep(response)
         try writeFile(all, name: Self.passbandResponsesFile)
     }
 
@@ -331,5 +323,33 @@ extension ProfileStore {
     private func writeFile<T: Encodable>(_ value: T, name: String) throws {
         try createDirectory()
         try JSONEncoder.profiles.encode(value).write(to: directory.appendingPathComponent(name), options: .atomic)
+    }
+}
+
+extension Array where Element == LevelCalibration {
+    /// Adds a calibration in place of any of the same tier made under the
+    /// same conditions.
+    public mutating func keep(_ calibration: LevelCalibration) {
+        removeAll { $0.id == calibration.id || ($0.tier == calibration.tier && $0.conditions.matches(calibration.conditions)) }
+        append(calibration)
+    }
+
+    /// The best one (highest tier, then newest) for some conditions.
+    public func best(for conditions: CalibrationConditions) -> LevelCalibration? {
+        filter { $0.applies(to: conditions) }.max { a, b in
+            if a.tier != b.tier { return a.tier < b.tier }
+            return (a.date ?? .distantPast) < (b.date ?? .distantPast)
+        }
+    }
+}
+
+extension Array where Element == PassbandResponse {
+    /// Adds a response in place of any for the same settings.
+    public mutating func keep(_ response: PassbandResponse) {
+        removeAll {
+            $0.id == response.id || $0.matches(receiverID: response.receiverID, inputName: response.inputName,
+                                               sampleRate: response.sampleRate, bandwidthKHz: response.bandwidthKHz)
+        }
+        append(response)
     }
 }

@@ -211,6 +211,12 @@ public struct ReceiverOwnLines: Sendable, Equatable, Codable {
 
     public init() {}
 
+    /// What is known of one receiver.
+    public init(receiver: String, lines: [ReceiverOwnLine], patterns: [ClockPattern]) {
+        if !lines.isEmpty { byReceiver[receiver] = lines }
+        if !patterns.isEmpty { self.patterns[receiver] = patterns }
+    }
+
     private enum CodingKeys: String, CodingKey { case byReceiver, patterns }
 
     public init(from decoder: Decoder) throws {

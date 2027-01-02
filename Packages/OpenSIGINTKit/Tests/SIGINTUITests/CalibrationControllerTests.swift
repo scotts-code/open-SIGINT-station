@@ -227,7 +227,7 @@ final class CalibrationControllerTests: XCTestCase {
         let response = try XCTUnwrap(PassbandResponse.from(readings: readings, receiverID: try XCTUnwrap(controller.receiver?.profile.id),
                                                            inputName: settings.inputName, sampleRate: settings.sampleRate,
                                                            bandwidthKHz: nil, unitName: "Test", measuredAtHz: nil))
-        try controller.profileStore.save(response)
+        controller.receivers.updateOpen { $0.passbandResponses.keep(response) }
         controller.refreshCalibration()
         XCTAssertEqual(controller.activePassband?.id, response.id)
         let center = settings.centerFrequencyHz

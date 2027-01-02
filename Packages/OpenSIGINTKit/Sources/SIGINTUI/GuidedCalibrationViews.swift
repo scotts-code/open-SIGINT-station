@@ -38,8 +38,12 @@ struct GuidedLevelCalibrationSection: View {
         Text("Connect the source's output straight to the receiver input (through your measured jumper cable if you have one) and start the receiver at a fixed gain. For each frequency you set the source and click Measure; the app steps the LNA states itself and saves one calibration per state.")
             .font(.caption)
             .foregroundStyle(.secondary)
-        TextField("Receiver name", text: $controller.calibrationUnitName, prompt: Text("Shack RSPduo"))
-            .help("A name you choose for this receiver unit. The app never stores serial numbers.")
+        LabeledContent("Receiver") {
+            Text(controller.calibrationUnitName)
+            Button("Change…") { controller.receivers.askAgain() }
+                .disabled(controller.receiver == nil)
+        }
+        .help("The name you gave this receiver. The app never stores serial numbers.")
         Picker("Source", selection: $sourceID) {
             ForEach(CalibrationSource.builtIn) { source in
                 Text(source.name).tag(source.id)

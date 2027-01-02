@@ -1185,6 +1185,21 @@ With the RSPduo in single-tuner mode (antenna connected or not):
 
 ---
 
+### B3f. One file for each receiver
+
+- [ ] Open the RSPduo. "Which receiver is this?" should open over the main
+  window, with the name RSPduo and a checkbox that lists what was saved for it
+  (birdies, clock patterns, calibrations, notches). Type a name of your own
+  and press **Save**.
+- [ ] Your notches, saved clock patterns (Analysis > Interference) and
+  calibration (Calibration menu) should all still be there.
+- [ ] Tune somewhere, quit and open the app again. It should open the receiver
+  at that place without asking.
+- [ ] The Receiver menu should show your name for it in parentheses. Choose
+  **Receiver Name…**, change the name and press **Save**: the menu follows.
+- [ ] Choose the simulated receiver, tune it somewhere else, and go back to the
+  RSPduo. It should return to its own frequency and gain.
+
 ## Part C: with the antennas
 
 Random wire on the Hi-Z input, whip on tuner 2. Best done in daylight, when

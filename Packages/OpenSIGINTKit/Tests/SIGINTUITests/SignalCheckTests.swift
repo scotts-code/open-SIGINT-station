@@ -7,6 +7,7 @@ import SIGINTCore
 import SIGINTMeasure
 import SIGINTProfiles
 import SIGINTSources
+import SIGINTStation
 @testable import SIGINTUI
 import XCTest
 
@@ -171,9 +172,8 @@ final class SignalCheckTests: XCTestCase {
         XCTAssertTrue(station.interference.combs.isEmpty)
 
         // It is there after a restart, and can be deleted.
-        let again = InterferenceController(directory: directory.appendingPathComponent("Session").deletingLastPathComponent())
-        let other = InterferenceController(directory: directory.appendingPathComponent("Session"))
-        XCTAssertEqual(again.ownLines.patterns.count + other.ownLines.patterns.count, 1)
+        let saved = ReceiverFileStore(directory: directory.appendingPathComponent("Profiles/Receivers")).load().files.values
+        XCTAssertEqual(saved.map(\.patterns.count), [1])
         station.interference.delete(try XCTUnwrap(station.interference.patterns.first))
         XCTAssertTrue(station.interference.patterns.isEmpty)
         XCTAssertTrue(station.interference.madeLines.isEmpty)
