@@ -7,8 +7,7 @@ import SIGINTDisplay
 
 // Unattended monitoring: what to watch for (alert rules), when to run
 // (schedules), and the small logs a summary report is built from. This file
-// holds only plain values and logic, so it is tested on every platform; the
-// station's side is in StationController+Monitoring.
+// holds only plain values and logic. `MonitorRunner` puts them to work.
 
 // MARK: Criteria
 
