@@ -374,19 +374,7 @@ struct DStarReceiver {
 
     /// Every place the pattern (or its inverse) fits, best of each cluster.
     private func find(_ pattern: [UInt8], threshold: Double) -> [Sync] {
-        var out: [Sync] = []
-        let last = wide.count - (pattern.count - 1) * Self.sps
-        guard last > 0 else { return [] }
-        for s in 0 ..< last {
-            guard let m = FMSync.match(pattern, in: wide, at: s), m.quality >= threshold,
-                  (500 ... 2_600).contains(abs(m.deviationHz)) else { continue }
-            if let previous = out.last, s - previous.sample < Self.sps {
-                if m.quality > previous.quality { out[out.count - 1] = m }
-            } else {
-                out.append(m)
-            }
-        }
-        return out
+        FMSync.find(pattern, in: wide, threshold: threshold, deviation: 500 ... 2_600)
     }
 
     /// The carrier's frequency, averaged over most of a bit.

@@ -1,6 +1,7 @@
 // open-SIGINT-station
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+import CDSPCore
 import Foundation
 import SIGINTCore
 
@@ -19,25 +20,33 @@ struct FMSync {
 
     static let samplesPerSymbol = DStarDecoder.samplesPerBit
 
+    private init(_ m: dsp_fm_match) {
+        sample = Int(m.sample)
+        quality = m.quality
+        offsetHz = (m.high + m.low) / 2
+        deviationHz = (m.high - m.low) / 2
+    }
+
+    /// How well a pattern (1 for the higher frequency) fits at `start`.
     static func match(_ pattern: [UInt8], in x: [Float], at start: Int) -> FMSync? {
-        let n = pattern.count
-        guard start >= 0, start + (n - 1) * samplesPerSymbol < x.count else { return nil }
-        var sum = 0.0, squares = 0.0, ones = 0.0, sumOnes = 0.0
-        for i in 0 ..< n {
-            let v = Double(x[start + i * samplesPerSymbol])
-            sum += v
-            squares += v * v
-            if pattern[i] == 1 {
-                ones += 1
-                sumOnes += v
-            }
+        var found = dsp_fm_match()
+        guard dsp_fm_match_at(x, Int32(x.count), pattern, Int32(pattern.count), Int32(samplesPerSymbol), Int32(start), &found) != 0 else { return nil }
+        return FMSync(found)
+    }
+
+    /// Every place the pattern (or its inverse) fits, best of each cluster.
+    static func find(_ pattern: [UInt8], in x: [Float], threshold: Double, deviation: ClosedRange<Double>) -> [FMSync] {
+        func search(_ out: inout [dsp_fm_match]) -> Int {
+            Int(dsp_fm_find(x, Int32(x.count), pattern, Int32(pattern.count), Int32(samplesPerSymbol), threshold,
+                            2 * deviation.lowerBound, 2 * deviation.upperBound, &out, Int32(out.count)))
         }
-        let count = Double(n), zeros = count - ones
-        let variance = squares - sum * sum / count
-        guard variance > 0 else { return nil }
-        let high = sumOnes / ones, low = (sum - sumOnes) / zeros
-        let explained = (high - low) * (high - low) * ones * zeros / count
-        return FMSync(sample: start, quality: (explained / variance).squareRoot(), offsetHz: (high + low) / 2, deviationHz: (high - low) / 2)
+        var out = [dsp_fm_match](repeating: dsp_fm_match(), count: 256)
+        let count = search(&out)
+        if count > out.count {
+            out = [dsp_fm_match](repeating: dsp_fm_match(), count: count)
+            _ = search(&out)
+        }
+        return out.prefix(count).map { FMSync($0) }
     }
 
     /// Shifts by `-shiftHz`, low-pass filters, and takes the phase steps as
@@ -48,25 +57,8 @@ struct FMSync {
         let rate = DStarDecoder.rate
         let half = 24
         let taps: [Float] = (-half ... half).map { i in Float(Resampler.kernel(Double(i), cutoff: cutoffHz / rate, halfWidth: Double(half + 1))) }
-        var re = [Float](repeating: 0, count: n + 2 * half), im = re
-        let w = -2 * Double.pi * shiftHz / rate
-        for k in 0 ..< n {
-            let c = Float(cos(w * Double(k))), s = Float(sin(w * Double(k)))
-            re[k + half] = iq[2 * k] * c - iq[2 * k + 1] * s
-            im[k + half] = iq[2 * k] * s + iq[2 * k + 1] * c
-        }
         var steps = [Float](repeating: 0, count: n)
-        let hertz = Float(rate / (2 * Double.pi))
-        var pr: Float = 0, pi: Float = 0
-        for k in 0 ..< n {
-            var a: Float = 0, b: Float = 0
-            for j in 0 ... 2 * half {
-                a += taps[j] * re[k + j]
-                b += taps[j] * im[k + j]
-            }
-            if k > 0 { steps[k] = atan2(b * pr - a * pi, a * pr + b * pi) * hertz }
-            (pr, pi) = (a, b)
-        }
+        dsp_fm_frequency(iq, Int32(n), 2 * Double.pi * shiftHz / rate, taps, Int32(half), Float(rate / (2 * Double.pi)), &steps)
         return steps
     }
 }

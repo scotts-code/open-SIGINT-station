@@ -55,6 +55,11 @@ enum P25Codec {
 
     /// The code can put 11 wrong bits right; past 8 noise would pass too often.
     static func readIdentifier(_ word: UInt64) -> (nac: UInt16, unit: Unit, errors: Int)? {
+        // Mostly the first 16 bits are right, and then there is no need to search.
+        if let unit = Unit(rawValue: UInt8(word >> 48 & 0xF)) {
+            let nac = UInt16(word >> 52), errors = (identifier(nac: nac, unit: unit) ^ word).nonzeroBitCount
+            if errors <= 8 { return (nac, unit, errors) }
+        }
         for entry in identifiers {
             let errors = (entry.word ^ word).nonzeroBitCount
             if errors <= 8 { return (entry.nac, entry.unit, errors) }
