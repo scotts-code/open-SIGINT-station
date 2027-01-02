@@ -336,7 +336,7 @@ public struct SignalDecode: Sendable, Equatable {
         guard let m = measurement, m.family != nil || m.snrDB != nil else { return nil }
         var text = String(format: "%.4f MHz, ", (centerHz + (m.band.lowerBound + m.band.upperBound) / 2) / 1e6)
             + "\(EncodingMeasurement.hertz(m.width)) wide"
-        if let snr = m.snrDB { text += String(format: ", %.0f dB over the noise", snr) }
+        if let snr = m.snrDB { text += String(format: snr < 0 ? ", %.0f dB below the noise in that width" : ", %.0f dB over the noise", abs(snr)) }
         return text
     }
 

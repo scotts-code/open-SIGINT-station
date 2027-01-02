@@ -417,8 +417,8 @@ With the `oth` recording playing:
   no protocol was found, or that it is probably FM voice, and offer **Try the
   Others**. Press that, then **Stop** while it runs: it should stop, and keep what
   it found so far.
-- [ ] Press **Decode** on a two-tone signal that no decoder reads, such as the one
-  near 7.457 MHz. It should say "2-tone FSK" with the shift and the speed in
+- [ ] Press **Decode** on a two-tone signal that no decoder reads, such as an
+  encrypted teletype broadcast on HF. It should say "2-tone FSK" with the shift and the speed in
   baud, and that the exact system is unknown.
 - [ ] Press **Decode** on a PSK31, RTTY or Morse signal. The text should be shown
   as read, but not proven.

@@ -13,7 +13,8 @@ import SIGINTMeasure
 /// 1. Find the strongest signal in the box: its band and its longest stretch.
 /// 2. FSK: follow the strongest line through windows of many lengths, and
 ///    look for the length at which it sits on a regular grid of tones that
-///    changes to a steady clock.
+///    changes to a steady clock. Two weak tones far apart are told by their
+///    taking turns.
 /// 3. A line that stays: on-off keying, AM, FM or an unmodulated carrier.
 /// 4. Chirps: the signal times a delayed copy of itself gives a line whose
 ///    frequency grows with the delay.
@@ -54,6 +55,8 @@ public struct EncodingAnalyzer: Sendable {
             }
             if best.certainty == .clear, best.symbolRate != nil { break }
         }
+        if !(best.certainty == .clear && best.symbolRate != nil), !Task.isCancelled,
+           let pair = pairOfTones(samples: samples, sampleRate: sampleRate, within: band, noiseDensity: noiseDensity) { return pair }
         return withSidebands(best, samples: samples, sampleRate: sampleRate, within: band)
     }
 
@@ -79,26 +82,66 @@ public struct EncodingAnalyzer: Sendable {
         var snr: Double?
     }
 
+    /// The mean spectrum inside a box.
+    struct Spectrum {
+        /// Power per hertz, and the same over three bins.
+        var level: [Double], smooth: [Double]
+        /// Number of the first bin, from 0 Hz, and the hertz between bins.
+        var first: Int, step: Double
+        /// Of the noise. 0 when the box is too narrow to tell.
+        var floor: Double
+
+        init?(_ samples: [Float], sampleRate: Double, within box: ClosedRange<Double>, noiseDensity: Double?) {
+            let count = samples.count / 2, width = box.upperBound - box.lowerBound
+            var size = 256
+            while size < 1 << 16, size * 8 <= count, sampleRate / Double(size) > width / 400 { size *= 2 }
+            var power = [Double](repeating: 0, count: size)
+            guard dsp_encoding_power(samples, count, Int32(size), &power) > 0 else { return nil }
+            step = sampleRate / Double(size)
+            let first = Int((max(box.lowerBound, -sampleRate / 2) / step).rounded(.up))
+            let last = Int((min(box.upperBound, sampleRate / 2 - step) / step).rounded(.down))
+            self.first = first
+            guard last - first >= 4 else {
+                (level, smooth, floor) = ([], [], 0)
+                return
+            }
+            // Power per hertz: the window spreads each bin's noise by its energy.
+            let scale = 1 / (sampleRate * 0.375 * Double(size))
+            let level = (first ... last).map { power[($0 + size) % size] * scale }
+            smooth = level.indices.map { i -> Double in
+                let part = level[max(i - 1, 0) ... min(i + 1, level.count - 1)]
+                return part.reduce(0, +) / Double(part.count)
+            }
+            self.level = level
+            let quiet = smooth.sorted()[smooth.count / 5]
+            floor = noiseDensity.map { min($0, 2 * quiet) } ?? quiet
+        }
+
+        /// Narrow lines, strongest first: center, half width and power over the noise.
+        func lines(most: Int) -> [(hertz: Double, half: Double, power: Double)] {
+            guard floor > 0 else { return [] }
+            var found: [(hertz: Double, half: Double, power: Double)] = [], i = 0
+            while i < smooth.count {
+                guard smooth[i] > 2.5 * floor else { i += 1; continue }
+                var j = i, sum = 0.0, moment = 0.0
+                while j < smooth.count, smooth[j] > 2.5 * floor {
+                    let over = max(level[j] - floor, 0)
+                    sum += over
+                    moment += over * Double(first + j)
+                    j += 1
+                }
+                if sum > 0 { found.append((moment / sum * step, Double(j - i) / 2 * step, sum * step)) }
+                i = j
+            }
+            return Array(found.sorted { $0.power > $1.power }.prefix(most))
+        }
+    }
+
     /// The strongest signal's band, then the same with its neighbors joined
     /// (the tones of an FSK signal can stand apart).
     static func bands(samples: [Float], sampleRate: Double, within box: ClosedRange<Double>, noiseDensity: Double?) -> [Place] {
-        let count = samples.count / 2, width = box.upperBound - box.lowerBound
-        var size = 256
-        while size < 1 << 16, size * 8 <= count, sampleRate / Double(size) > width / 400 { size *= 2 }
-        var power = [Double](repeating: 0, count: size)
-        guard dsp_encoding_power(samples, count, Int32(size), &power) > 0 else { return [] }
-        let step = sampleRate / Double(size)
-        let first = Int((max(box.lowerBound, -sampleRate / 2) / step).rounded(.up)), last = Int((min(box.upperBound, sampleRate / 2 - step) / step).rounded(.down))
-        guard last - first >= 4 else { return [Place(band: box, snr: nil)] }
-        // Power per hertz: the window spreads each bin's noise by its energy.
-        let scale = 1 / (sampleRate * 0.375 * Double(size))
-        let level = (first ... last).map { power[($0 + size) % size] * scale }
-        let smooth = level.indices.map { i -> Double in
-            let part = level[max(i - 1, 0) ... min(i + 1, level.count - 1)]
-            return part.reduce(0, +) / Double(part.count)
-        }
-        let quiet = smooth.sorted()[smooth.count / 5]
-        let floor = noiseDensity.map { min($0, 2 * quiet) } ?? quiet
+        guard let spectrum = Spectrum(samples, sampleRate: sampleRate, within: box, noiseDensity: noiseDensity) else { return [] }
+        let level = spectrum.level, smooth = spectrum.smooth, first = spectrum.first, step = spectrum.step, floor = spectrum.floor
         guard floor > 0, let peak = smooth.indices.max(by: { smooth[$0] < smooth[$1] }), smooth[peak] > 2.5 * floor else {
             return [Place(band: box, snr: nil)]
         }
@@ -115,7 +158,7 @@ public struct EncodingAnalyzer: Sendable {
             return Place(band: (Double(first + lo) - 0.5) * step ... (Double(first + hi) + 0.5) * step, snr: max(total - noise, 0) / noise)
         }
         // Room for what varies the level of a lone line.
-        let shortest = max(100 * sampleRate / Double(count), width / 100)
+        let shortest = max(100 * sampleRate / Double(samples.count / 2), (box.upperBound - box.lowerBound) / 100)
         func widened(_ p: Place) -> Place {
             let missing = shortest - (p.band.upperBound - p.band.lowerBound)
             guard missing > 0, let snr = p.snr else { return p }
@@ -501,6 +544,142 @@ public struct EncodingAnalyzer: Sendable {
     static func thinned(_ values: [Double], to most: Int) -> [Double] {
         guard values.count > most else { return values }
         return (0 ..< most).map { values[$0 * values.count / most] }
+    }
+
+    /// Two lines far apart that take turns: FSK with a wide shift. Each tone
+    /// fades on its own on shortwave, and the noise between them hides the
+    /// pair from the search above, so the levels of just the two are compared.
+    private func pairOfTones(samples: [Float], sampleRate: Double, within box: ClosedRange<Double>, noiseDensity: Double?) -> EncodingMeasurement? {
+        guard let spectrum = Spectrum(samples, sampleRate: sampleRate, within: box, noiseDensity: noiseDensity) else { return nil }
+        let lines = spectrum.lines(most: 6)
+        var best: EncodingMeasurement?, strongest = Self.takingTurns
+        for (i, one) in lines.enumerated() {
+            for other in lines.dropFirst(i + 1) where other.power > 0.05 * one.power && !Task.isCancelled {
+                let low = one.hertz < other.hertz ? one : other, high = one.hertz < other.hertz ? other : one, shift = high.hertz - low.hertz
+                guard shift > 2.5 * (low.half + high.half), shift < 5_000 else { continue }
+                let band = low.hertz - low.half ... high.hertz + high.half, center = (low.hertz + high.hertz) / 2
+                guard let channel = Channel(from: samples, sampleRate: sampleRate, offset: center, bandwidth: min(1.3 * (band.upperBound - band.lowerBound), sampleRate))
+                else { continue }
+                let rate = channel.sampleRate, iq = Array(channel.samples.prefix(2 * Int(longestSeconds * rate)))
+                let turns = Self.alternation(iq, rate: rate, tones: (-shift / 2, shift / 2))
+                guard turns < strongest else { continue }
+                strongest = turns
+                let clock = Self.turnClock(iq, rate: rate, tones: (-shift / 2, shift / 2))
+                let noise = spectrum.floor * (band.upperBound - band.lowerBound)
+                var result = EncodingMeasurement(family: .frequencyShift, certainty: clock == nil ? .probable : .clear, orders: [2], band: band,
+                                                 time: 0 ... Double(iq.count / 2) / rate, snrDB: 10 * log10(max((low.power + high.power) / noise, 1e-6)))
+                result.spacing = MeasuredValue(shift, uncertainty: max(0.01 * shift, spectrum.step / 2), unit: .hertz)
+                result.lowestTone = MeasuredValue(low.hertz, uncertainty: spectrum.step, unit: .hertz)
+                result.evidence = ["Two tones \(EncodingMeasurement.hertz(shift)) apart take turns: one is on while the other is off."]
+                if let clock {
+                    result.symbolRate = MeasuredValue(clock, uncertainty: 2e-3 * clock, unit: .hertz)
+                    result.evidence.append("They change to a steady clock of \(EncodingMeasurement.number(clock)) symbols a second.")
+                }
+                best = result
+            }
+        }
+        return best
+    }
+
+    /// Correlation of two tones' levels below which they take turns. Two
+    /// signals that have nothing to do with each other are near 0.
+    private static let takingTurns = -0.35
+
+    /// The correlation between the levels of two tones, over the moving
+    /// average in which it is the most negative.
+    static func alternation(_ iq: [Float], rate: Double, tones: (Double, Double)) -> Double {
+        let count = iq.count / 2
+        var least = 0.0
+        for seconds in [0.005, 0.01, 0.02, 0.04] {
+            let length = Int(seconds * rate)
+            guard length >= 4, seconds * abs(tones.1 - tones.0) >= 1.5, count > 80 * length else { continue }
+            let hop = max(1, length / 4)
+            least = min(least, correlation(quick(levels(iq, rate: rate, at: tones.0, length: length, hop: hop)),
+                                           quick(levels(iq, rate: rate, at: tones.1, length: length, hop: hop))))
+        }
+        return least
+    }
+
+    /// A level without its slow changes: fading, and two stations that
+    /// answer each other, which take turns as well, but far more slowly.
+    private static func quick(_ level: [Double]) -> [Double] {
+        let reach = 24
+        var sums = [0.0]
+        sums.reserveCapacity(level.count + 1)
+        for v in level { sums.append(sums[sums.count - 1] + v) }
+        return level.indices.map { i in
+            let from = max(i - reach, 0), to = min(i + reach + 1, level.count)
+            return level[i] - (sums[to] - sums[from]) / Double(to - from)
+        }
+    }
+
+    /// The level at one frequency, over windows of `length` samples.
+    private static func levels(_ iq: [Float], rate: Double, at hertz: Double, length: Int, hop: Int) -> [Double] {
+        let count = iq.count / 2
+        var re = [0.0], im = [0.0]
+        re.reserveCapacity(count + 1)
+        im.reserveCapacity(count + 1)
+        for i in 0 ..< count {
+            let turn = -2 * Double.pi * hertz * Double(i) / rate, c = cos(turn), s = sin(turn)
+            let a = Double(iq[2 * i]), b = Double(iq[2 * i + 1])
+            re.append(re[i] + a * c - b * s)
+            im.append(im[i] + a * s + b * c)
+        }
+        return stride(from: 0, to: count - length, by: hop).map { i in
+            let x = re[i + length] - re[i], y = im[i + length] - im[i]
+            return (x * x + y * y).squareRoot()
+        }
+    }
+
+    /// The symbol rate of two tones that take turns, too weak to see single
+    /// changes: how much the balance between them changes has a line at it.
+    static func turnClock(_ iq: [Float], rate: Double, tones: (Double, Double)) -> Double? {
+        let count = iq.count / 2
+        var found: [(hertz: Double, strength: Double)] = []
+        for seconds in [0.005, 0.0075, 0.01, 0.0133, 0.02] {
+            let length = Int(seconds * rate)
+            guard length >= 6, seconds * abs(tones.1 - tones.0) >= 1.5, count > 80 * length else { continue }
+            let hop = length / 6, lag = 5
+            let sides = [tones.0, tones.1].map { hertz -> [Double] in
+                let power = levels(iq, rate: rate, at: hertz, length: length, hop: hop).map { $0 * $0 }
+                let mean = max(power.reduce(0, +) / Double(power.count), 1e-300)
+                return power.map { $0 / mean }
+            }
+            let balance = zip(sides[0], sides[1]).map { $0 - $1 }
+            let change = zip(balance, balance.dropFirst(lag)).map { abs($1 - $0) }, mean = change.reduce(0, +) / Double(change.count)
+            var size = 1_024
+            while size < 2 * change.count { size *= 2 }
+            // In the middle, where the spectrum's window is flat.
+            var padded = [Float](repeating: 0, count: 2 * size), power = [Double](repeating: 0, count: size)
+            for (i, value) in change.enumerated() { padded[2 * ((size - change.count) / 2 + i)] = Float(value - mean) }
+            guard dsp_encoding_power(padded, size, Int32(size), &power) > 0 else { continue }
+            let step = rate / Double(hop) / Double(size), first = Int(20 / step), last = min(size / 2 - 2, Int(1.2 / seconds / step))
+            guard first >= 1, last > first + 50 else { continue }
+            let typical = power[first ... last].sorted()[(last - first) / 2]
+            for k in first ... last where power[k] > 36 * typical && power[k] >= power[k - 1] && power[k] >= power[k + 1] {
+                found.append((Double(k) * step, (power[k] / typical).squareRoot()))
+            }
+        }
+        guard let best = found.max(by: { $0.strength < $1.strength }) else { return nil }
+        // Slower data sent on a faster clock has a line at a part of the clock, too.
+        let multiples = found.filter { line in
+            let times = (line.hertz / best.hertz).rounded()
+            return times >= 2 && times <= 4 && abs(line.hertz - times * best.hertz) < 0.01 * best.hertz && line.strength > 0.7 * best.strength
+        }
+        return (multiples.max { $0.hertz < $1.hertz } ?? best).hertz
+    }
+
+    static func correlation(_ a: [Double], _ b: [Double]) -> Double {
+        let n = Double(min(a.count, b.count))
+        guard n > 2 else { return 0 }
+        let meanA = a.reduce(0, +) / n, meanB = b.reduce(0, +) / n
+        var ab = 0.0, aa = 0.0, bb = 0.0
+        for (x, y) in zip(a, b) {
+            ab += (x - meanA) * (y - meanB)
+            aa += (x - meanA) * (x - meanA)
+            bb += (y - meanB) * (y - meanB)
+        }
+        return aa > 0 && bb > 0 ? ab / (aa * bb).squareRoot() : 0
     }
 
     // MARK: Parts of the other steps

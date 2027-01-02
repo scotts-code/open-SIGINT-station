@@ -76,6 +76,11 @@ against it.
    for the length at which it rests on a regular grid of tones. The moments at
    which the tone changes give the symbol rate. A run of seven symbols on one
    tone is an HDLC flag in NRZI.
+   Two tones far apart, as in HF teletype with an 850 Hz shift, can be weak and
+   fade separately, with more noise between them than signal. So each pair of
+   narrow lines in the box is checked too: if one is on while the other is off,
+   many times a second, they are one FSK signal. Two stations that answer each
+   other change too slowly to pass.
 3. **A line that stays**: on-off keying if it goes on and off, AM if the level
    varies with what lies beside it, otherwise an unmodulated carrier. A carrier
    is looked at again with 5 kHz either side, because a voice beside it is far
