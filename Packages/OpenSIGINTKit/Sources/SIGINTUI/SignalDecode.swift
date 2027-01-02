@@ -315,6 +315,7 @@ public struct SignalDecode: Sendable, Equatable {
             if messages.contains(where: { $0.fields["latitude"] != nil }) { id = "aprs" }
             if messages.allSatisfy({ $0.fields["kind"] == "packet" }) { id = "ax25-packet" }
         }
+        if step.id == RadiosondeDecoder.id, let type = messages.compactMap({ $0.fields["type"] }).first { id = "radiosonde-" + type.lowercased() }
         return (members.first { $0.id == id } ?? members.first)?.name ?? step.name
     }
 

@@ -118,6 +118,19 @@ final class SignalDecodeTests: XCTestCase {
         XCTAssertTrue(result.untried.isEmpty)
     }
 
+    func testBalloonsAreConfirmedByKind() async throws {
+        let rate = 60_000.0
+        var vaisala = noise(3, rate: rate, level: 0.02), graw = vaisala
+        let sonde = SondeModulator.RS41()
+        for n in 0 ..< 3 { SondeModulator.add(sonde.bits(number: n), baud: 4_800, to: &vaisala, sampleRate: rate, start: Double(n) + 0.2, amplitude: 0.2, offsetHz: 0) }
+        SondeModulator.add(SondeModulator.DFM().chips(frames: 13), baud: 2_500, to: &graw, sampleRate: rate, start: 0, amplitude: 0.2, offsetHz: 0)
+        for (samples, name) in [(vaisala, "RS41 radiosonde"), (graw, "DFM radiosonde")] {
+            let result = try run(input(samples, rate: rate, center: 403e6, width: 30_000))
+            XCTAssertEqual(result.confirmed, name, result.headline)
+            XCTAssertEqual(result.measurement?.family, .frequencyShift, result.headline)
+        }
+    }
+
     func testAnAircraftCallIsConfirmed() async throws {
         for both in [true, false] {
             var iq = noise(4, rate: 12_000, level: 0.02)
