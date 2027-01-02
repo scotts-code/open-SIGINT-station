@@ -298,6 +298,24 @@ final class CombFinderTests: XCTestCase {
                                                                   binWidth: TestSpectrum.bin, averages: 64)))
     }
 
+    /// 92 of 268 lines stood out, and the comb was called gone.
+    func testHeightOfACombWithManyWeakLines() throws {
+        let finder = CombFinder()
+        func scene(seed: UInt64) -> AveragedSpectrum {
+            var s = TestSpectrum(center: 7.15e6, seed: seed)
+            for k in 395 ..< 497 where k % 3 == 0 || k % 15 == 1 { s.line(Double(k) * 16_010, levelDB: -90) }
+            return s.spectrum()
+        }
+        var comb = try XCTUnwrap(finder.find(in: scene(seed: 30), range: usable(7.15e6)).combs.first)
+        // As found at the finer spacing.
+        comb.spacing.value = 16_010
+        comb.anchor = comb.nearestLine(to: 7.15e6)
+        XCTAssertLessThan(comb.lines.count * 2, comb.predictedLines(in: comb.range).count)
+        XCTAssertGreaterThan(finder.height(of: comb, in: scene(seed: 31), range: usable(7.15e6)) ?? 0, 5)
+        var nothing = TestSpectrum(center: 7.15e6, seed: 32)
+        XCTAssertLessThan(finder.height(of: comb, in: nothing.spectrum(), range: usable(7.15e6)) ?? 9, 0.4)
+    }
+
     func testSpeed() {
         var scene = fmScene(seed: 9)
         for _ in 0 ..< 300 { scene.line(102.2e6 + 2e6 * scene.random.nextUniform(), levelDB: -90) }

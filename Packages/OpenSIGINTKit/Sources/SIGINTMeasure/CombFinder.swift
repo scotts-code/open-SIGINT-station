@@ -278,15 +278,24 @@ public struct CombFinder: Sendable {
     /// - Parameters:
     ///   - range: the part inside the receiver's filters (nil: all of it).
     ///   - excluded: stretches to leave out, such as the receiver's center spike.
+    ///   - straightened: the same time with a source's wander taken out.
     public func find(in spectrum: AveragedSpectrum, range: ClosedRange<Double>? = nil,
-                     excluded: [ClosedRange<Double>] = []) -> Result {
+                     excluded: [ClosedRange<Double>] = [], straightened: AveragedSpectrum? = nil) -> Result {
         // Fine bins find steady lines and tell close ones apart; coarse bins
         // gather up lines that wander while they are averaged.
         var best = search(spectrum, range: range, excluded: excluded)
-        for factor in [4, 16] where spectrum.levelsDB.count / factor >= 1_024 {
-            let coarse = search(spectrum.decimated(by: factor), range: range, excluded: excluded)
-            let tolerance = 2 * spectrum.binWidth * Double(factor)
+        var others = [4, 16].filter { spectrum.levelsDB.count / $0 >= 1_024 }.map { spectrum.decimated(by: $0) }
+        // A source that wanders a lot only shows once that is taken out.
+        if let straightened { others.append(straightened) }
+        for (i, other) in others.enumerated() {
+            let coarse = search(other, range: range, excluded: excluded)
+            let tolerance = 2 * other.binWidth
             for comb in coarse.combs {
+                if straightened != nil, i == others.count - 1 {
+                    // A blurred version has a spacing of its own.
+                    let blurred = best.combs.filter { $0.log10Chance > comb.log10Chance && $0.spacing.value > 0.9 * comb.spacing.value && $0.sharesRate(with: comb) }
+                    best.combs.removeAll { blurred.contains($0) }
+                }
                 // Lines that jitter by more than a fine bin or two leave the
                 // fine search with subsets; the coarse one sees them whole.
                 let parts = best.combs.filter { comb.covers($0, toleranceHz: tolerance) }
@@ -330,14 +339,17 @@ public struct CombFinder: Sendable {
     }
 
     /// How far a comb's lines stand above the floor in a later spectrum,
-    /// dB, averaged over every predicted line: this still reads when the
+    /// dB, averaged over its lines: this still reads when the
     /// single lines are too weak to pick out, so a source that was turned
     /// down can be followed. 0 means gone. Nil when none of it is in range.
     public func height(of comb: SpectralComb, in spectrum: AveragedSpectrum, range: ClosedRange<Double>? = nil,
                        excluded: [ClosedRange<Double>] = []) -> Float? {
         guard let picker = LinePicker(spectrum, range: range, excluded: excluded, settings: settings, pickLines: false) else { return nil }
         var ratios: [Double] = []
-        for frequency in comb.predictedLines(in: comb.range) {
+        let predicted = comb.predictedLines(in: comb.range)
+        // Where fewer than half stood out, the median would read a gap.
+        let places = comb.lines.count * 2 < predicted.count ? comb.lines.map { comb.nearestLine(to: $0.frequency) } : predicted
+        for frequency in places {
             let bin = Int(spectrum.bin(of: frequency).rounded())
             guard picker.isUsable(bin) else { continue }
             ratios.append(pow(10, Double(picker.excess[bin]) / 10) - 1)

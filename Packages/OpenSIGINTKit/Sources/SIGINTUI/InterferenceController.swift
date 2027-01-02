@@ -45,7 +45,13 @@ public struct TrackedComb: Identifiable, Sendable, Equatable {
     /// Where it is made, once checked by moving the receiver.
     public var origin: SignalVerdict?
 
-    public var heightDB: Double { heights.last?.dB ?? Double(comb.typicalHeightDB) }
+    /// A single pass that missed the lines doesn't count: a source that
+    /// wanders can be hard to see for a moment.
+    public var heightDB: Double {
+        guard let last = heights.last?.dB else { return Double(comb.typicalHeightDB) }
+        guard last < InterferenceController.goneBelowDB, heights.count > 1 else { return last }
+        return heights[heights.count - 2].dB
+    }
     /// Change since the reference, dB; negative is quieter.
     public var changeDB: Double? { referenceDB.map { heightDB - $0 } }
     /// The lines can still be measured (on average) above the floor.
@@ -247,6 +253,10 @@ public final class InterferenceController {
                 next[i].comb = comb.led(by: next[i].comb, toleranceHz: 3 * result.binWidth)
                 next[i].causes = causes
                 next[i].lastFound = now
+                // Its lines may have moved since the last pass.
+                if let height = result.newHeights[comb.anchor], !next[i].heights.isEmpty {
+                    next[i].heights[next[i].heights.count - 1].dB = Double(height)
+                }
                 next.removeAll { $0.id != id && ids.contains($0.id) }
                 for (anchor, old) in owner where ids.contains(old) { owner[anchor] = id }
                 owner[comb.anchor] = id
@@ -264,11 +274,14 @@ public final class InterferenceController {
                 replace(parts + sameRate.filter { !parts.contains($0) })
             } else if let id = sameRate.first, let i = next.firstIndex(where: { $0.id == id }) {
                 // Another set of lines at a rate already followed. Stay with
-                // the first, whose level is on the chart, unless it has gone
-                // or this one is much surer.
+                // the first, whose level is on the chart, unless it has gone,
+                // or this one is much surer, or stronger: the lines of a
+                // source that wanders are elsewhere each time.
                 let known = next[i]
                 let surer = comb.log10Chance < 2 * known.comb.log10Chance && comb.spacing.value < 1.5 * known.comb.spacing.value
-                if known.referenceDB == nil, surer || !known.isPresent {
+                let level = known.heights.last?.dB ?? 0
+                let stronger = comb.spacing.value < 1.5 * known.comb.spacing.value && Double(result.newHeights[comb.anchor] ?? 0) > level + 1
+                if stronger || level < Self.goneBelowDB || (surer && known.referenceDB == nil) {
                     replace(sameRate)
                 } else {
                     next[i].lastFound = now
@@ -651,15 +664,23 @@ actor InterferenceEngine {
         // Too few frames leave the noise too ragged to pick lines from.
         guard frames >= 8 else { return nil }
         let step = Double(held.upperBound - first - size) / Double(max(frames - 1, 1))
+        let range = range(request, tuning)
+        // For sources whose lines wander while they are averaged.
+        var straightener = request.findCombs ? SpectrumStraightener(range: range) : nil
+        let moment = straightener == nil ? nil : SpectrumAverager(sampleRate: tuning.sampleRate, centerFrequency: tuning.center, size: size / 4)
         for i in 0 ..< frames {
             let start = first + Int(Double(i) * step)
             guard let slice = request.capture.slice(channel: request.channel, range: start ..< start + size), !slice.retuned,
                   slice.centerFrequency == tuning.center, slice.sampleRate == tuning.sampleRate, slice.missingSamples == 0 else { continue }
             averager.add(slice.samples)
+            if let moment {
+                moment.add(Array(slice.samples.prefix(2 * moment.size)))
+                if let spectrum = moment.take() { straightener?.add(spectrum) }
+            }
         }
         guard let spectrum = averager.take(), spectrum.averages >= 8 else { return nil }
+        let straightened = straightener?.straightened()
 
-        let range = range(request, tuning)
         let made = madeLines(request, tuning, spectrum, range)
         let learned = request.own.map { $0.lines.expected(receiver: $0.receiver, tunedTo: tuning.center, sampleRate: tuning.sampleRate) } ?? []
         let own = learned + made.map(\.frequency)
@@ -676,11 +697,17 @@ actor InterferenceEngine {
         var finderSettings = CombFinderSettings()
         finderSettings.receiverPPM = request.receiverPPM
         let finder = CombFinder(settings: finderSettings)
-        let found = finder.find(in: spectrum, range: range, excluded: excluded)
+        let found = finder.find(in: spectrum, range: range, excluded: excluded, straightened: straightened)
         var result = LiveResult(tuning: tuning, range: range, binWidth: spectrum.binWidth, found: found)
         result.madeLines = made
-        result.heights = following.map { finder.height(of: $0, in: spectrum, range: range, excluded: excluded) }
-        for comb in found.combs { result.newHeights[comb.anchor] = finder.height(of: comb, in: spectrum, range: range, excluded: excluded) }
+        /// The better of the two averages: a wandering comb only stands out in one.
+        func height(_ comb: SpectralComb) -> Float? {
+            let plain = finder.height(of: comb, in: spectrum, range: range, excluded: excluded)
+            guard let straightened, let other = finder.height(of: comb, in: straightened, range: range, excluded: excluded) else { return plain }
+            return max(plain ?? other, other)
+        }
+        result.heights = following.map(height)
+        for comb in found.combs { result.newHeights[comb.anchor] = height(comb) }
         for carrier in carriers {
             // A comb this pass missed still owns its carriers.
             if let comb = (found.combs + following).first(where: { CarrierGrouping.isLine(of: $0, carrier: carrier.frequency, spectrum: spectrum) }) {

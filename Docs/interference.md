@@ -43,6 +43,14 @@ gaps between strong signals. Near the noise only a comb's stronger
 lines show, so as few as 15 % of the predicted lines will do if the chance
 test is passed.
 
+Below 32 MHz it also follows sources that wander. An LED light's supply can
+change its rate by 0.05 % within a tenth of a second, which moves its lines
+near 7 MHz by more than 3 kHz, and averaged over four seconds they blur into
+the noise. All its lines move by the same share of their frequency, so the
+app finds that share for each of 64 short moments (about 10 ms), takes it out
+and averages again. It searches both averages. If several sources wander, it
+follows the strongest. The site noise survey doesn't do this yet.
+
 From one pass to the next, a set of lines that lies on the grid of a comb
 already listed (every sixth line of an 8 kHz comb, say) counts as that comb.
 A comb that is only just sure enough is listed when two passes in a row find
@@ -91,11 +99,11 @@ spaced but shifted, something at that rate is modulating another clock.
 ### Tracking the source down
 
 1. Open the Interference window and press **Set Reference**.
-2. Switch off or unplug one thing at a time, and wait about ten seconds.
+2. Switch off or unplug one thing at a time, and wait about 15 seconds.
 3. Watch the change next to the comb. A clear drop, or "Gone", is your answer.
 
-The level is averaged over every line the comb should have, so it still
-reads when single lines are too weak to see.
+The level is averaged over the comb's lines, so it still reads when single
+lines are too weak to see. "Gone" needs two passes in a row without them.
 
 ### Is the comb really there?
 

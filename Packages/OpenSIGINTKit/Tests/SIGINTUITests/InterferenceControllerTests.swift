@@ -179,6 +179,24 @@ final class InterferenceControllerTests: XCTestCase {
         XCTAssertEqual(InterferenceController(directory: url).namedSources, [])
     }
 
+    /// A source whose rate wanders has its lines elsewhere at every pass.
+    func testACombWhoseLinesMoveIsNotGone() throws {
+        let interference = try station().interference
+        for k in 0 ..< 12 {
+            // The lines are no longer where the last pass left them.
+            let found = comb(16_004 + 4 * sin(Double(k)), from: 6.4e6 + 700 * sin(1.7 * Double(k)), count: 90)
+            var result = pass([found], heights: interference.combs.count)
+            result.heights = interference.combs.map { _ in 0 }
+            result.newHeights = [found.anchor: 10]
+            interference.apply(result, now: 5 * Double(k))
+            XCTAssertEqual(interference.combs.count, 1)
+            XCTAssertEqual(interference.combs.first?.isPresent, true)
+            XCTAssertEqual(interference.combs.first?.heightDB ?? 0, 10, accuracy: 0.01)
+            if k == 3 { interference.setReference() }
+        }
+        XCTAssertEqual(interference.combs.first?.changeDB ?? 9, 0, accuracy: 0.01)
+    }
+
     func testACombBeingReadStaysListed() throws {
         let interference = try station().interference
         interference.apply(pass([comb(37_000, from: 102.5e6, count: 20)], heights: 0), now: 0)
@@ -358,6 +376,8 @@ final class InterferenceControllerTests: XCTestCase {
                                             following: interference.combs.map(\.comb), carriers: [])
         let quiet = try XCTUnwrap(quietResult)
         XCTAssertEqual(quiet.found.combs, [])
+        interference.apply(quiet, now: 295)
+        XCTAssertEqual(interference.combs.first?.isPresent, true, "one pass alone can miss it")
         interference.apply(quiet, now: 300)
         let gone = try XCTUnwrap(interference.combs.first)
         XCTAssertEqual(gone.id, id)

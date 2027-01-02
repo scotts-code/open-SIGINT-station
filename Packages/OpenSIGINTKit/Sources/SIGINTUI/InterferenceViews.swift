@@ -121,7 +121,7 @@ private struct NoiseSourceList: View {
                 Button("Clear Reference") { interference.clearReference() }
                     .disabled(!interference.combs.contains { $0.referenceDB != nil })
             }
-            Text("A comb is a set of evenly spaced lines from one source. To find it, press Set Reference, then switch off or unplug one thing at a time. Allow about 10 seconds for each.")
+            Text("A comb is a set of evenly spaced lines from one source. To find it, press Set Reference, then switch off or unplug one thing at a time. Allow about 15 seconds for each.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

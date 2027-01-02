@@ -763,7 +763,7 @@ use (light or dark), and anything cut off or hard to read.
   be there as one row. The FM stations must still be listed by themselves.
 - [ ] Analysis > Interference > Interference Window…: expand a comb, check the
   spacing, the causes and the level chart, then collapse it. Press Set Reference, then switch off or unplug
-  one thing at a time (charger, monitor, hub, LED lights), waiting 10 seconds
+  one thing at a time (charger, monitor, hub, LED lights), waiting 15 seconds
   each. Note what makes the change drop below about -3 dB.
 - [ ] Repeat at 7.15 MHz. Each spacing should be listed once, such as one
   8.000 kHz and one 66.66 kHz comb, with the number of sets when expanded.
@@ -817,6 +817,9 @@ carrier list.
 - [ ] Tune to about 7.15 MHz at 2 MS/s with a known noise source on, such as an
   LED light. Click its comb's label, type a name and press Name Source. The
   label should read, for example, "16.000 kHz comb: LED light?".
+- [ ] Leave the source on for two minutes: its comb stays listed and is never
+  "Gone", also at 6 MS/s, and there is one row for its spacing. Switch it
+  off: "Gone" follows within about 15 seconds.
 - [ ] Switch the source off for more than a minute, then on again. It should be
   named again by itself, also after you move its cord or retune.
 - [ ] In Analysis > Interference, under Noise Sources, rename it, then quit and
