@@ -110,6 +110,8 @@ struct DriveSpace: Equatable, Sendable {
     var fileLimit: Double?
     /// What macOS would clear by itself when room is needed.
     var purgeable = 0.0
+    /// As Finder shows it, such as "Macintosh HD".
+    var name: String?
 
     /// Recording stops with this much left.
     var reserve: Double { isHomeDrive ? 5e9 : min(2e9, total * 0.1) }
@@ -149,8 +151,12 @@ struct DriveSpace: Equatable, Sendable {
             .volumeAvailableCapacityForImportantUsage { purgeable = max(Double(important) - free, 0) }
         #endif
         if !isHomeDrive { purgeable = 0 }
+        var name: String?
+        #if canImport(Darwin)
+        name = try? URL(fileURLWithPath: path.path).resourceValues(forKeys: [.volumeLocalizedNameKey]).volumeLocalizedName
+        #endif
         return DriveSpace(free: free + purgeable, total: total, isHomeDrive: isHomeDrive,
-                          fileLimit: isFAT(path.path) ? 4_294_967_295 : nil, purgeable: purgeable)
+                          fileLimit: isFAT(path.path) ? 4_294_967_295 : nil, purgeable: purgeable, name: name)
     }
 
     private static func isFAT(_ path: String) -> Bool {
