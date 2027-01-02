@@ -342,23 +342,8 @@ private final class LateReceiver: ReceiverSource, @unchecked Sendable {
     func stop() { inner.stop() }
     func close() { inner.close() }
 
-    func makeBlockStream() -> AsyncStream<IQBlock> {
-        let blocks = inner.makeBlockStream()
-        let (waiting, put) = AsyncStream<(IQBlock, ContinuousClock.Instant)>.makeStream()
-        Task.detached {
-            for await block in blocks { put.yield((block, .now + .milliseconds(500))) }
-            put.finish()
-        }
-        return AsyncStream { continuation in
-            let task = Task.detached {
-                for await (block, due) in waiting {
-                    try? await Task.sleep(until: due, clock: .continuous)
-                    continuation.yield(block)
-                }
-                continuation.finish()
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
-    }
+    func makeBlockStream() -> AsyncStream<IQBlock> { blockStream() }
+
+    func deliver(to outlet: any BlockOutlet) { inner.deliver(to: LateOutlet(outlet, seconds: 0.5)) }
 }
 #endif

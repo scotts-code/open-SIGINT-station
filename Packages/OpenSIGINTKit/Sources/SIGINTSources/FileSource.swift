@@ -36,7 +36,7 @@ public final class FileSource: SignalSource, @unchecked Sendable {
     private var speedFactor = 1.0
     private var seekGeneration = 0
     private var task: Task<Void, Never>?
-    private var continuation: AsyncStream<IQBlock>.Continuation?
+    private var outlet: (any BlockOutlet)?
 
     public init(recording: SigMFRecording) throws {
         guard SampleConverter.canConvert(recording.datatype) else {
@@ -57,7 +57,7 @@ public final class FileSource: SignalSource, @unchecked Sendable {
 
     deinit {
         task?.cancel()
-        continuation?.finish()
+        outlet?.finish()
     }
 
     // MARK: Control
@@ -128,32 +128,32 @@ public final class FileSource: SignalSource, @unchecked Sendable {
 
     // MARK: SignalSource
 
-    public func makeBlockStream() -> AsyncStream<IQBlock> {
+    public func makeBlockStream() -> AsyncStream<IQBlock> { blockStream() }
+
+    public func deliver(to outlet: any BlockOutlet) {
         stop()
-        let (stream, continuation) = AsyncStream.makeStream(of: IQBlock.self, bufferingPolicy: .bufferingNewest(64))
         let task = Task.detached(priority: .userInitiated) { [weak self] in
-            await self?.run(continuation: continuation)
-            continuation.finish()
+            await self?.run(outlet: outlet)
+            outlet.finish()
         }
         lock.withLock {
-            self.continuation = continuation
+            self.outlet = outlet
             self.task = task
         }
-        continuation.onTermination = { [weak self] _ in
+        outlet.onTermination { [weak self] in
             task.cancel()
             self?.pause()
         }
-        return stream
     }
 
     public func stop() {
-        let (oldTask, oldContinuation) = lock.withLock { () -> (Task<Void, Never>?, AsyncStream<IQBlock>.Continuation?) in
+        let (oldTask, oldOutlet) = lock.withLock { () -> (Task<Void, Never>?, (any BlockOutlet)?) in
             playing = false
-            defer { task = nil; continuation = nil }
-            return (task, continuation)
+            defer { task = nil; outlet = nil }
+            return (task, outlet)
         }
         oldTask?.cancel()
-        oldContinuation?.finish()
+        oldOutlet?.finish()
     }
 
     // MARK: Playback loop
@@ -176,7 +176,7 @@ public final class FileSource: SignalSource, @unchecked Sendable {
         min(max(Int(recording.sampleRate / 50), 1024), 1 << 18)
     }
 
-    private func run(continuation: AsyncStream<IQBlock>.Continuation) async {
+    private func run(outlet: any BlockOutlet) async {
         let reader: SigMFSampleReader
         do {
             reader = try SigMFSampleReader(recording: recording)
@@ -249,7 +249,7 @@ public final class FileSource: SignalSource, @unchecked Sendable {
                 startIndex: index,
                 tags: tags
             )
-            continuation.yield(block)
+            outlet.yield(block)
 
             // Advance unless the user sought elsewhere while this block was read.
             lock.withLock {
