@@ -384,6 +384,7 @@ actor ChirpEngine {
         guard let follower else { return result }
         var timed = false
         var heard: Range<Int>?
+        var last = 0
         var detections: [ChirpDetection] = []
         // What the finder made of the samples since the last retune.
         func report() {
@@ -416,8 +417,11 @@ actor ChirpEngine {
             detections += finder.process(block.samples)
             let end = block.startIndex + block.count
             heard = (heard?.lowerBound ?? block.startIndex) ..< end
-            // Samples that came in meanwhile are for the next step.
-            if end >= newest.end, center == newest.center { break }
+            // Samples that came in meanwhile are for the next step, also
+            // after a retune or a restart (which counts from 0 again): a
+            // computer slower than the signal would never get to the end.
+            if end >= newest.end || block.startIndex < last { break }
+            last = end
         }
         report()
         if let finder {
