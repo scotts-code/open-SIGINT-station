@@ -391,12 +391,12 @@ With the `oth` recording playing:
   sweep rate near 43 or 86 sweeps per second (the scene's two OTH sweeps).
 - [ ] ⇧-drag a box around the whole 40 kHz wide sweep (13.82 to 13.86 MHz)
   and choose **Identify**. The inspector should open and measure by itself.
-  Beside the swept signal's name expect "Likely JORN": the test signal is
-  made up, but its width and rate fit that radar. Open the candidate to see
-  which values agree, and "Closest signals ruled out" to see why others
-  don't.
+  Beside the swept signal's name expect "Unknown": the test signal is made
+  up, and no radar is reported with that width and rate together. Open the
+  line. Under "Over-the-horizon radar?" expect a ranking that says what fits
+  and what doesn't, with "Other explanations" below it.
 - [ ] Do the same around the 80 kHz wide sweep (13.94 to 14.02 MHz). Expect
-  "Unknown", because no radar in the library sweeps 86 times a second.
+  "Likely Chinese OTH-SW radar", whose published width and rate it copies.
 - [ ] In the inspector's **Signals** list, expect one line per signal,
   strongest first. Click a line: it should open to its measurements and
   matches, and the signal should light up on the plots. Click it again to

@@ -38,6 +38,11 @@ public protocol SignalSource: AnyObject {
     /// calling this again ends the previous stream.
     func makeBlockStream() -> AsyncStream<IQBlock>
 
+    /// The same, into an outlet instead of a stream: how the station takes
+    /// samples, on a thread of its own. `outlet` is finished when the
+    /// source stops or fails.
+    func deliver(to outlet: any BlockOutlet)
+
     /// Stops delivering samples and finishes the stream.
     func stop()
 }
