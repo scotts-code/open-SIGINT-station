@@ -6,6 +6,7 @@ import Charts
 import SIGINTCore
 import SIGINTDetect
 import SIGINTDisplay
+import SIGINTOperations
 import SwiftUI
 
 // MARK: Formatting

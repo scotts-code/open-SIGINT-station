@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import Foundation
+import SIGINTOperations
 import SIGINTScan
 import SIGINTSources
 @testable import SIGINTUI
@@ -55,9 +56,9 @@ final class ScanControllerTests: XCTestCase {
         defer { controller.close() }
         try await wait { controller.captureRate > 0 }
         let start = try XCTUnwrap(controller.displayedSettings?.centerFrequencyHz)
-        let steps = controller.plannedScanSteps()
+        let steps = controller.scanning.plannedSteps()
         XCTAssertGreaterThan(steps.count, 1)
-        controller.startScan()
+        controller.scanning.start()
         XCTAssertTrue(controller.scanStatus.isRunning, controller.scanStatus.message ?? "")
         try await wait(40) { controller.scanStatus.phase == .finished }
         XCTAssertEqual(controller.scanStatus.message, "Finished the planned passes.")
@@ -86,11 +87,11 @@ final class ScanControllerTests: XCTestCase {
         controller.open(device)
         defer { controller.close() }
         try await wait { controller.captureRate > 0 }
-        controller.startScan()
+        controller.scanning.start()
         try await wait { controller.scanStatus.visits >= 2 }
-        controller.pauseScan()
+        controller.scanning.pause()
         XCTAssertTrue(controller.scanStatus.isPaused)
-        controller.resumeScan()
+        controller.scanning.resume()
         XCTAssertFalse(controller.scanStatus.isPaused)
         controller.tune(to: 14.2e6)
         XCTAssertEqual(controller.scanStatus.phase, .finished)
@@ -100,7 +101,7 @@ final class ScanControllerTests: XCTestCase {
 
     func testRecordingsCannotBeScanned() {
         let controller = makeController()
-        controller.startScan()
+        controller.scanning.start()
         XCTAssertFalse(controller.scanStatus.isRunning)
         XCTAssertNotNil(controller.scanStatus.message)
     }

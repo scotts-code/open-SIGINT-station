@@ -264,11 +264,12 @@ private struct InspectorContent: View {
             .frame(height: 140)
             .padding(.leading, axisWidth)
         InspectorColorControls(station: station, inspector: inspector)
+        if inspector.source == .region { InspectorZoomControls(inspector: inspector) }
         waterfallWithAxis
         if inspector.source == .region {
             Text(inspector.signals.isEmpty
-                 ? "Click the waterfall for straight cuts through a point, or drag a line at any angle to profile along it (hold ⌥ to keep it flat or upright). ⇧-drag a smaller box to use only that part. Measure marks each signal in its own colour."
-                 : "Click a coloured signal to open it in the list. Click elsewhere for straight cuts through a point, or drag a line at any angle (⌥: flat or upright). ⇧-drag a smaller box to use only that part.")
+                 ? "Click the waterfall for straight cuts through a point, or drag a line at any angle to profile along it (hold ⌥ to keep it flat or upright). ⇧-drag a smaller box to use only that part. Pinch to zoom. Measure marks each signal in its own colour."
+                 : "Click a coloured signal to open it in the list. Click elsewhere for straight cuts through a point, or drag a line at any angle (⌥: flat or upright). ⇧-drag a smaller box to use only that part. Pinch to zoom.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -295,14 +296,28 @@ private struct InspectorContent: View {
 
     private var waterfallWithAxis: some View {
         let size = PictureSize.fitting(aspect: inspector.pictureAspect, width: Double(contentWidth - axisWidth))
+        let center = inspector.scaleCenter
+        let start = inspector.extract?.startTime ?? 0, shown = inspector.pictureTime
+        let clock = inspector.look.scales == .actual ? HistoryFormat.clock : nil
+        let timeTicks: (CGFloat) -> [InspectorTimeTick] = {
+            InspectorMath.timeTicks(start: start, shown: shown, height: Double($0), clock: clock)
+        }
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top, spacing: 0) {
                 if inspector.source == .region {
-                    InspectorTimeAxis(start: inspector.extract?.startTime ?? 0, duration: inspector.extract?.duration ?? 0)
+                    InspectorTimeAxis(ticks: timeTicks)
                         .frame(width: axisWidth, height: size.height)
                 }
-                InspectorWaterfall(inspector: inspector, colors: inspector.look.colors(main: station.waterfall.colorMap))
+                InspectorWaterfall(inspector: inspector, colors: inspector.look.colors(main: station.waterfall.colorMap), timeTicks: timeTicks)
                     .frame(width: size.width, height: size.height)
+                    .onChange(of: size, initial: true) { inspector.pictureRatio = size.width / size.height }
+            }
+            InspectorFrequencyAxis(band: inspector.pictureBand, center: center?.frequency)
+                .frame(width: size.width, height: InspectorFrequencyAxis.height)
+                .padding(.leading, axisWidth)
+            if let center {
+                Text("0 is the center of \(center.signal.map { "signal \($0)" } ?? "the box"), \(FrequencyFormatting.string(hertz: center.frequency, decimals: 4))")
+                    .font(.caption).monospacedDigit().foregroundStyle(.secondary).padding(.leading, axisWidth)
             }
             if let note = size.note {
                 Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -313,10 +328,12 @@ private struct InspectorContent: View {
 
     private var toolbar: some View {
         HStack(spacing: 10) {
-            Picker("FFT", selection: $inspector.fftSize) {
-                ForEach(Self.fftSizes, id: \.self) { size in Text("\(size)").tag(size) }
+            Picker("FFT", selection: $inspector.shownFFTSize) {
+                // A closer view can suit a size that isn't in the list.
+                ForEach(Set(Self.fftSizes + [inspector.shownFFTSize]).sorted(), id: \.self) { size in Text("\(size)").tag(size) }
             }
             .frame(width: 130)
+            .help("FFT size\nLarger separates frequencies better, smaller separates moments better. Zooming in picks the size that suits the closer view; you can pick another.")
             if inspector.source == .live {
                 Toggle("Freeze", isOn: $inspector.frozen)
                 Toggle("Follow band", isOn: $inspector.followsAnalysisBand)
@@ -362,7 +379,7 @@ private struct InspectorContent: View {
         var parts: [String] = []
         if inspector.channelRate > 0 { parts.append("cut out at \(FrequencyFormatting.sampleRate(inspector.channelRate))") }
         if inspector.channelRate > 0 {
-            let bin = inspector.channelRate / Double(inspector.fftSize)
+            let bin = inspector.channelRate / Double(inspector.shownFFTSize)
             parts.append(String(format: "%.1f Hz bins", bin))
         }
         if let extract = inspector.extract {
@@ -453,7 +470,10 @@ private struct InspectorSpectrum: View {
         // rebuilt the view (such as switching tabs).
         let values = inspector.spectrum
         let scale = inspector.scale
-        let band = inspector.shownBand
+        let band = inspector.pictureBand
+        // Until a closer view is ready, the spectrum there is stays at its
+        // own frequencies.
+        let drawn = inspector.linesBand
         let signals = inspector.signals
         let highlighted = inspector.highlightedSignalID
         GeometryReader { geometry in
@@ -465,7 +485,8 @@ private struct InspectorSpectrum: View {
             let reduced = WaterfallHistory.decimate(values, binRange: 0 ... Double(values.count), columns: columns)
             var path = Path()
             for (i, value) in reduced.enumerated() {
-                let x = CGFloat(i) / CGFloat(max(columns - 1, 1)) * size.width
+                let frequency = drawn.lowerBound + Double(i) / Double(max(columns - 1, 1)) * (drawn.upperBound - drawn.lowerBound)
+                let x = SignalMarks.x(frequency, band: band, width: size.width)
                 let y = size.height - CGFloat(scale.level(value)) * size.height
                 if i == 0 { path.move(to: CGPoint(x: x, y: y)) } else { path.addLine(to: CGPoint(x: x, y: y)) }
             }
@@ -492,10 +513,14 @@ private struct InspectorSpectrum: View {
 private struct InspectorWaterfall: View {
     let inspector: InspectorController
     let colors: WaterfallColors
+    let timeTicks: (CGFloat) -> [InspectorTimeTick]
     @State private var dragStart: CGPoint?
     /// The smaller box being drawn, nil while drawing a slice line.
     @State private var drawnBox: CGRect?
     @State private var cache = PictureCache()
+    @State private var boxCache = PictureCache()
+    /// The view when a pinch began.
+    @State private var pinchStart: PictureZoom?
 
     var body: some View {
         // Read in body so SwiftUI redraws when the lines arrive (see InspectorSpectrum).
@@ -504,12 +529,20 @@ private struct InspectorWaterfall: View {
         let isRegion = inspector.source == .region
         let signals = inspector.signals
         let highlighted = inspector.highlightedSignalID
-        let band = inspector.shownBand
-        let duration = inspector.extract?.duration ?? 0
+        let band = inspector.pictureBand
+        let time = inspector.pictureTime
+        let zoom = inspector.zoom, linesZoom = inspector.linesZoom
+        let center = inspector.scaleCenter?.frequency
+        let grid: ((CGFloat) -> [InspectorFrequencyTick])? = !inspector.look.showsGrid ? nil : { width in
+            InspectorMath.frequencyTicks(band: band, center: center, maximumLabels: InspectorFrequencyAxis.maximumLabels(width: width))
+        }
         let slice = inspector.slice
         // Built once per change of lines or colors, not on every redraw, so
         // drawing on it or resizing the window only rescales the picture.
         let image = cache.image(number: inspector.pictureNumber, lines: lines, scale: scale, colors: colors)
+        // Until a closer view is ready, the whole box's picture fills in.
+        let boxImage = linesZoom == zoom ? nil
+            : boxCache.image(number: inspector.boxPictureNumber, lines: inspector.shownBoxLines, scale: scale, colors: colors)
         GeometryReader { geometry in
             Canvas { context, size in
                 context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
@@ -517,18 +550,39 @@ private struct InspectorWaterfall: View {
                 let rows = CGFloat(InspectorController.maximumLines)
                 let drawn = CGFloat(lines.count) / rows * size.height
                 let picture = Image(decorative: image, scale: 1).interpolation(.medium)
-                context.draw(picture, in: CGRect(x: 0, y: 0, width: size.width, height: isRegion ? size.height : drawn))
+                if isRegion {
+                    if let boxImage {
+                        context.draw(Image(decorative: boxImage, scale: 1).interpolation(.medium), in: Self.place(of: .whole, in: zoom, size: size))
+                    }
+                    context.draw(picture, in: Self.place(of: linesZoom, in: zoom, size: size))
+                } else {
+                    context.draw(picture, in: CGRect(x: 0, y: 0, width: size.width, height: drawn))
+                }
                 guard isRegion else { return }
-                SignalMarks.drawWaterfall(context, size: size, signals: signals, band: band, duration: duration,
+                if let grid { InspectorGrid.draw(context, size: size, times: timeTicks(size.height), frequencies: grid(size.width)) }
+                SignalMarks.drawWaterfall(context, size: size, signals: signals, band: band, time: time,
                                           highlighted: highlighted)
-                if let slice { SignalMarks.drawSlice(context, size: size, slice: slice, rows: lines.count) }
+                if let slice { SignalMarks.drawSlice(context, size: size, slice: zoom.onPicture(slice), rows: lines.count) }
                 if let drawnBox {
                     context.fill(Path(drawnBox), with: .color(.white.opacity(0.12)))
                     context.stroke(Path(drawnBox), with: .color(.yellow), lineWidth: 1.5)
                 }
             }
+            .clipped()
             .contentShape(Rectangle())
-            .gesture(isRegion ? slicing(size: geometry.size, band: band, duration: duration, rows: lines.count) : nil)
+            .gesture(isRegion ? slicing(size: geometry.size, band: band, time: time) : nil)
+            .simultaneousGesture(isRegion ? pinching : nil)
+            #if os(macOS)
+            .background(InspectorScrollCatcher(onZoom: { frequency, time, place in
+                inspector.zoomPicture(frequency: frequency, time: time, atX: place.x, y: place.y)
+            }, onMove: { right, down in
+                inspector.movePicture(right: right, down: down)
+            }, onEscape: {
+                guard !inspector.zoom.isWhole else { return false }
+                inspector.setZoom(.whole)
+                return true
+            }))
+            #endif
         }
         .overlay {
             // Say why it is black while a region is still being cut out.
@@ -540,13 +594,33 @@ private struct InspectorWaterfall: View {
         }
     }
 
+    /// Where a part of the box is drawn when `zoom` fills the picture.
+    private static func place(of part: PictureZoom, in zoom: PictureZoom, size: CGSize) -> CGRect {
+        let left = zoom.pictureX(part.frequency.lowerBound), right = zoom.pictureX(part.frequency.upperBound)
+        let top = zoom.pictureY(1 - part.time.upperBound), bottom = zoom.pictureY(1 - part.time.lowerBound)
+        return CGRect(x: left * size.width, y: top * size.height, width: (right - left) * size.width, height: (bottom - top) * size.height)
+    }
+
+    private var pinching: some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                let start = pinchStart ?? inspector.zoom
+                pinchStart = start
+                // A pinch is not the start of a slice line.
+                dragStart = nil
+                let factor = Double(value.magnification)
+                inspector.zoomPicture(frequency: factor, time: factor, atX: value.startAnchor.x, y: value.startAnchor.y, from: start)
+            }
+            .onEnded { _ in pinchStart = nil }
+    }
+
     /// A click picks the signal under it and cuts straight through the
     /// point; a drag draws a slice line (Option keeps it flat or upright),
     /// and with Shift held from the start a smaller box to narrow down to.
-    private func slicing(size: CGSize, band: ClosedRange<Double>, duration: Double, rows: Int) -> some Gesture {
+    private func slicing(size: CGSize, band: ClosedRange<Double>, time: ClosedRange<Double>) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                guard size.width > 0, size.height > 0 else { return }
+                guard size.width > 0, size.height > 0, pinchStart == nil else { return }
                 if dragStart == nil, shiftIsDown() { drawnBox = CGRect(origin: value.startLocation, size: .zero) }
                 let start = dragStart ?? value.startLocation
                 dragStart = start
@@ -562,8 +636,11 @@ private struct InspectorWaterfall: View {
                     if abs(dx) >= abs(dy) { end.y = start.y } else { end.x = start.x }
                 }
                 let width = inspector.slice.map { $0.isPoint ? 1 : $0.width } ?? 1
-                var line = WaterfallSlice(x0: start.x / size.width, y0: start.y / size.height,
-                                          x1: end.x / size.width, y1: end.y / size.height)
+                // Ends at the picture's edges, then goes by places in the box.
+                let drawn = WaterfallSlice(x0: start.x / size.width, y0: start.y / size.height,
+                                           x1: end.x / size.width, y1: end.y / size.height)
+                let zoom = inspector.zoom
+                var line = WaterfallSlice(x0: zoom.boxX(drawn.x0), y0: zoom.boxY(drawn.y0), x1: zoom.boxX(drawn.x1), y1: zoom.boxY(drawn.y1))
                 line.width = width
                 inspector.slice = line
             }
@@ -575,18 +652,18 @@ private struct InspectorWaterfall: View {
                 guard size.width > 0, size.height > 0 else { return }
                 if let box = drawnBox {
                     if let part = BoxPart(x0: box.minX / size.width, y0: box.minY / size.height, x1: box.maxX / size.width, y1: box.maxY / size.height) {
-                        inspector.refine(to: part)
+                        inspector.refine(to: inspector.zoom.inBox(part))
                     }
                     return
                 }
                 let dx = value.location.x - value.startLocation.x, dy = value.location.y - value.startLocation.y
-                guard dx * dx + dy * dy < 16 else { return }
+                guard dx * dx + dy * dy < 16, pinchStart == nil else { return }
                 let x = value.location.x / size.width, y = value.location.y / size.height
                 let span = band.upperBound - band.lowerBound
-                inspector.selectSignal(atFrequency: band.lowerBound + Double(x) * span, time: (1 - Double(y)) * duration,
+                inspector.selectSignal(atFrequency: band.lowerBound + Double(x) * span, time: time.upperBound - Double(y) * (time.upperBound - time.lowerBound),
                                        frequencySlack: 3 * span / Double(size.width),
-                                       timeSlack: 3 * duration / Double(size.height))
-                inspector.slice = WaterfallSlice(x: x, y: y)
+                                       timeSlack: 3 * (time.upperBound - time.lowerBound) / Double(size.height))
+                inspector.slice = WaterfallSlice(x: inspector.zoom.boxX(Double(x)), y: inspector.zoom.boxY(Double(y)))
             }
     }
 }

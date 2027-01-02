@@ -133,7 +133,7 @@ extension StationController {
         if savedRecording == file { savedRecording = target }
         savedSignals.moved(file, to: target)
         if lastAudioRecording == file { lastAudioRecording = target }
-        if lastSummaryURL == file { lastSummaryURL = target }
+        if monitoring.lastSummaryURL == file { monitoring.lastSummaryURL = target }
         if radar.lastExport == file { radar.lastExport = target }
         if radar.lastClip == file { radar.lastClip = target }
         log("Moved \(file.lastPathComponent) to the save folder")
