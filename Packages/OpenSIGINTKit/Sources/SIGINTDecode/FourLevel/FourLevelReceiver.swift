@@ -1,6 +1,7 @@
 // open-SIGINT-station
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+import CDSPCore
 import Foundation
 import SIGINTCore
 
@@ -31,17 +32,7 @@ struct FourLevelReceiver {
     /// best of each cluster. `steps` is the range for one unit of the four levels.
     mutating func find(_ pattern: [UInt8], threshold: Double, steps: ClosedRange<Double>) -> [FMSync] {
         let signs = stride(from: 0, to: pattern.count, by: 2).map { UInt8(pattern[$0] == 0 ? 1 : 0) }
-        var out: [FMSync] = []
-        let last = wide.count - (signs.count - 1) * Self.sps
-        guard last > 0 else { return [] }
-        for s in 0 ..< last {
-            guard let m = FMSync.match(signs, in: wide, at: s), m.quality >= threshold, steps.contains(abs(m.deviationHz) / 3) else { continue }
-            if let previous = out.last, s - previous.sample < Self.sps {
-                if m.quality > previous.quality { out[out.count - 1] = m }
-            } else {
-                out.append(m)
-            }
-        }
+        let out = FMSync.find(signs, in: wide, threshold: threshold, deviation: 3 * steps.lowerBound ... 3 * steps.upperBound)
         // Again on the carrier, where the narrower filter keeps more noise out.
         return out.map { found in
             let (x, shift) = filtered(for: found)
@@ -80,18 +71,8 @@ struct FourLevelReceiver {
     }
 
     private static func smooth(_ x: [Float], _ taps: [Float]) -> [Float] {
-        let before = taps.count / 2
-        guard x.count >= taps.count else { return [Float](repeating: 0, count: x.count) }
         var out = [Float](repeating: 0, count: x.count)
-        x.withUnsafeBufferPointer { x in
-            taps.withUnsafeBufferPointer { taps in
-                for k in before ..< x.count - (taps.count - before) {
-                    var sum: Float = 0
-                    for j in 0 ..< taps.count { sum += taps[j] * x[k - before + j] }
-                    out[k] = sum
-                }
-            }
-        }
+        dsp_fm_smooth(x, Int32(x.count), taps, Int32(taps.count), &out)
         return out
     }
 }
@@ -156,15 +137,28 @@ enum GolayC75 {
         return word << 1 | UInt32(word.nonzeroBitCount & 1)
     }
 
-    private static let codebook: [UInt32] = (0 ..< 4_096).map { encode($0) }
+    /// The wrong bits for what the check bits say: one set of up to three
+    /// for each pattern of them.
+    private static let wrong: [UInt32: UInt32] = {
+        var out: [UInt32: UInt32] = [0: 0]
+        let bits = (0 ..< 24).map { UInt32(1) << UInt32($0) }
+        for a in 0 ..< 24 {
+            for b in a ..< 24 {
+                for c in b ..< 24 {
+                    let set = bits[a] | bits[b] | bits[c]
+                    out[syndrome(set)] = set
+                }
+            }
+        }
+        return out
+    }()
+
+    private static func syndrome(_ word: UInt32) -> UInt32 { (encode(word >> 12) ^ word) & 0xFFF }
 
     /// nil when more than three bits are wrong.
     static func decode(_ word: UInt32) -> (data: UInt32, errors: Int)? {
-        for (data, code) in codebook.enumerated() {
-            let errors = (code ^ word).nonzeroBitCount
-            if errors <= 3 { return (UInt32(data), errors) }
-        }
-        return nil
+        guard let set = wrong[syndrome(word)] else { return nil }
+        return ((word ^ set) >> 12, set.nonzeroBitCount)
     }
 }
 
