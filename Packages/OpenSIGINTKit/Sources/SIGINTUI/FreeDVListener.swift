@@ -4,6 +4,7 @@
 #if canImport(Observation)
 import Foundation
 import Observation
+import SIGINTAudio
 import SIGINTCore
 import SIGINTDecode
 import SIGINTFreeDV
@@ -74,7 +75,8 @@ public final class FreeDVListener {
         let width = station.receiver == nil ? station.captureRate : station.usableWidth
         let (next, heard) = await engine.step(capture: station.capture, channel: station.displayedChannel,
                                               dialHz: station.audio.demod.vfoFrequency, usableHalfWidth: width / 2,
-                                              policy: station.privacyPolicy, recordingLength: station.fileSource?.recording.sampleCount)
+                                              policy: station.privacyPolicy, recordingLength: station.fileSource?.recording.sampleCount,
+                                              notches: station.notches.decoderBands)
         // Turned off, or off and on again, while this ran.
         guard self.engine === engine else { return }
         if station.selfTest.isRunning { return await pauseForSelfTest(engine) }
@@ -162,7 +164,7 @@ actor FreeDVEngine {
     }
 
     func step(capture: SourceEngine, channel: Int, dialHz: Double, usableHalfWidth: Double,
-              policy: PrivacyPolicy, recordingLength: Int? = nil) -> (FreeDVListener.State, [DecodeLogEntry]) {
+              policy: PrivacyPolicy, recordingLength: Int? = nil, notches: [NotchBand] = []) -> (FreeDVListener.State, [DecodeLogEntry]) {
         guard let tuning = capture.tuning(channel: channel) else { return wait("Waiting for samples.") }
         let fc = tuning.centerFrequency, rate = tuning.sampleRate
         let lo = dialHz - FreeDVDecoder.halfWidthHz, hi = dialHz + FreeDVDecoder.halfWidthHz
@@ -187,6 +189,7 @@ actor FreeDVEngine {
         if follower == nil || follower?.engine !== capture {
             follower = RingFollower(engine: capture, tuner: channel, maximumLag: 2, startLag: 0.1, gaps: .silence)
         }
+        let placed = notches.map { (band: NotchBand) -> NotchBand in NotchBand(frequency: band.frequency - fc, width: band.width) }
         while let block = follower?.next(limit: 1 << 20) {
             guard block.centerFrequency == fc, block.sampleRate == rate else {
                 // From before the last retune, or from after one that came
@@ -198,6 +201,7 @@ actor FreeDVEngine {
                 // Samples are missing before these: start again.
                 guard start(now) else { return wait("The FreeDV decoder could not be started.") }
             }
+            tap?.notches = placed
             guard let tap, let resampler, let decoder else { break }
             if tap.nextInput == nil { origin = block.startIndex }
             tap.append(block.samples, startIndex: block.startIndex)

@@ -6,6 +6,7 @@
 #if canImport(Observation)
 import Foundation
 import Observation
+import SIGINTAudio
 import SIGINTCore
 import SIGINTDecode
 import SIGINTDetect
@@ -467,7 +468,8 @@ public final class DecoderController {
                                        analysisBand: settings.usesAnalysisBand ? station.manualBand : nil,
                                        listenHz: settings.onListenFrequency ? station.audio.demod.vfoFrequency : nil,
                                        listenFilter: filter.low ... filter.high, now: Date().timeIntervalSince1970,
-                                       isRecording: isRecording, deliver: waits ? nil : deliver)
+                                       isRecording: isRecording, notches: station.notches.decoderBands,
+                                       deliver: waits ? nil : deliver)
         // The self-test took the receiver while this ran.
         if station.selfTest.isRunning { return await pauseForSelfTest() }
         // All decoders were turned off while this ran.
@@ -1345,7 +1347,7 @@ actor DecoderEngine {
     func step(capture: SourceEngine, channel: Int, settings: DecoderSettings, registry: DecoderRegistry,
               usableHalfWidth: Double?, analysisBand: ClosedRange<Double>? = nil, listenHz: Double? = nil,
               listenFilter: ClosedRange<Double> = -300 ... 300, now: Double, isRecording: Bool = false,
-              deliver: Delivery? = nil) async -> StepResult {
+              notches: [NotchBand] = [], deliver: Delivery? = nil) async -> StepResult {
         var result = StepResult()
         guard let range = capture.sampleRange(channel: channel), !range.isEmpty,
               let probe = capture.slice(channel: channel, range: (range.upperBound - 1) ..< range.upperBound),
@@ -1426,7 +1428,8 @@ actor DecoderEngine {
         }
         guard let tuning, let timeBase else { return result }
         turn += 1
-        let pass = Pass(capture: capture, end: range.upperBound, tuning: tuning, timeBase: timeBase, isRecording: isRecording)
+        let pass = Pass(capture: capture, end: range.upperBound, tuning: tuning, timeBase: timeBase, isRecording: isRecording,
+                        notches: notches)
         if let deliver {
             // Listen may move at every step: what does not follow it goes on meanwhile.
             start(pass, newToo: result.newPlan == nil, deliver: deliver)
@@ -1451,6 +1454,8 @@ actor DecoderEngine {
         var tuning: (hz: Double, rate: Double)
         var timeBase: DecoderTimeBase
         var isRecording: Bool
+        /// What the decoders leave out, radio frequencies.
+        var notches: [NotchBand]
     }
 
     /// Starts the lanes that have not run in this turn, as many as may work at once.
@@ -1492,6 +1497,7 @@ actor DecoderEngine {
     /// The next step starts it again on the newest samples.
     private static func advance(_ lane: Lane, _ pass: Pass) -> ([DecoderPipelineEvent], Bool) {
         lane.pipeline.retime(pass.timeBase)
+        lane.pipeline.setNotches(pass.notches)
         let piece = DecoderPlan.pieceLength(sampleRate: pass.tuning.rate, atMost: 1 << 21)
         var events: [DecoderPipelineEvent] = []
         var position = lane.follower.nextIndex ?? pass.end
