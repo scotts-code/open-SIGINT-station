@@ -31,11 +31,11 @@ sidebar's View tab, under Spectrum > Band plan bars. The last one, the Memory ba
 is described in [Memories](memories.md).
 
 - **Band names** says what a stretch is used for, such as 2 meter amateur.
-- **Expected modes** says what is usual there: CW, data, SSB, FM. The color
+- **Expected modes** says what is usual there: CW, data, LSB or USB voice, AM, FM. The color
   shows the kind of signal. A solid white line is where the FCC's amateur
   rules change, and a dotted edge is a voluntary band plan.
 - **Channels** marks single frequencies such as FT8 or a calling frequency,
-  and every channel of CB, FRS, GMRS, MURS, marine, weather radio and TV. Only the
+  and the oceanic air route frequencies, and every channel of CB, FRS, GMRS, MURS, marine, weather radio and TV. Only the
   best known have names; numbers appear for all when you zoom in. The bar
   shows only when the receiver's span has channels.
 - **Mine** holds everything you added or imported in the Band Plan window, so
@@ -79,11 +79,11 @@ Listen Zoom. With no decoder running it is one line.
   their tab then says what they need.
 - Each running decoder has a tab. Its dot is filled while the decoder reads a signal,
   and a triangle means it cannot read where the receiver is now.
-- Under the tabs are the exact band and what the decoder is doing, then its text, oldest at the
-  top. It stays at the newest line unless you scroll up. CW, RTTY, PSK31 and MFSK16 flow as one text, with a
-  new heading after a minute's pause or a move of 100 Hz or more.
+- Under the tabs are the exact band and what the decoder is doing, then its text, newest at the
+  top. Scroll down to read older lines and the text stands still; **Show 3 New** goes back to the top. CW, RTTY, PSK31 and MFSK16 flow as one text, with a
+  new heading after a minute's pause or a move of 100 Hz or more. Their newest line is at the top too.
 - **Listen Here** tunes Listen to the decoder's frequency, **Copy Text** copies the text
-  with its times, **Show in Window** opens the Decoders window, and **Stop** ends the decoder.
+  with its times, oldest first, **Show in Window** opens the Decoders window, and **Stop** ends the decoder.
 - Drag the panel's top edge to change its height; double-click the edge for the default
   height. The disclosure triangle folds it to its tabs. View > Decode Panel hides it.
   Decoding goes on in both cases.
@@ -157,8 +157,9 @@ View > Band Plan (⇧⌘B) opens the whole [band plan](band-plan.md), from 10 kH
   Measure also lists a narrow FM signal's **Access tone (CTCSS)**, the steady
   low tone that opens a repeater, when it can read it for sure.
 - **A box can be without raw signal** when it lies below the raw IQ limit
-  line, or on lines from before you moved a recording back. Its label, its
-  name and the menus say "no raw signal". Track Sweep still works on it.
+  line, or on lines of a recording you have closed. Its label, its
+  name and the menus say "no raw signal". While a recording is open, boxes on
+  it read their signal from its file, so there is no limit line. Track Sweep still works on it.
 - **While the waterfall is paused**, the raw signal of what it shows is kept
   past the raw I/Q buffer, so a box drawn minutes later still works. The app
   copies what the buffer holds when you pause, and more when you scroll to
@@ -205,14 +206,20 @@ back or ahead you are going and to what time. Let go, and the recording carries
 on from there: playing if it was playing, or paused on the new picture until
 you press play.
 
+Above the slider is an overview of the whole recording: time from left to right,
+the highest frequency at the top, and a white line at the place shown. Click or
+drag on it to go to a moment. Of a long recording it is made from short samples
+spread over the file, so a short burst can be missing from it; the text beside
+it says how much of the file it samples.
+
 In a very wide recording, or with a large FFT, the picture can look rougher
 while you drag. It sharpens when the slider rests or you let go.
 
 New lines come in at the top. A dotted line on the waterfall marks where the
 part you moved to begins, and where the recording started over by itself: the
-times don't carry on across it. A part you moved to shows its picture, but it
-has no raw signal until it is played, so to analyze something there, move the
-slider to just before it and play. A recording that doesn't say when it was
+times don't carry on across it. You can draw a box on any part of the waterfall
+while the recording is open, also on a part you only moved to: its raw signal
+is read from the recording's file. A recording that doesn't say when it was
 made shows the time from its start instead.
 
 ## The Inspector's waterfall

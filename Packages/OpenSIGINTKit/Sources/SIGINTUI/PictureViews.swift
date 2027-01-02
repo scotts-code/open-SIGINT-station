@@ -60,7 +60,7 @@ private struct PicturesSplit: View {
 
 private struct PicturesHint: View {
     var body: some View {
-        Text("No pictures yet. Turn on Live SSTV and put the Listen frequency on the signal: 14.230 MHz with USB is the busiest. The space station sends pictures on 145.800 MHz on some days.")
+        Text("No pictures yet. Turn on Live SSTV and tune the receiver to 14.230 MHz, the busiest frequency. For a picture elsewhere, put the Listen frequency on it. The space station sends pictures on 145.800 MHz on some days.")
             .foregroundStyle(.secondary)
         Spacer()
     }

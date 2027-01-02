@@ -71,15 +71,17 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual(b.status, .identified, Self.describe(b))
         XCTAssertEqual(b.candidates.first?.signatureID, "rothr-oth", Self.describe(b))
 
-        // 16 kHz at 32 sweeps/s fits both ROTHR (16 kHz, 32 Hz) and JORN
-        // (15 kHz +/-10%, 3-70 Hz) on every measured external. The honest
-        // answer is "ambiguous", pointing at what would separate them.
+        // 16 kHz at 32 sweeps/s are both listed for ROTHR. JORN's published
+        // range also reaches 32 per second, but no report lists that rate,
+        // so the matcher does not name it; the OTHR ranking keeps it.
         let twin = try XCTUnwrap(nearest(swept, to: 11.988e6))
         let d = identifier.identify(twin)
         log.append(d)
-        XCTAssertEqual(d.status, .ambiguous, Self.describe(d))
-        XCTAssertEqual(Set(d.candidates.filter { $0.verdict == .match }.map(\.signatureID)), ["rothr-oth", "jorn-oth"])
-        XCTAssertTrue(d.separatingParameters.joined().contains("intro tone"), d.separatingParameters.description)
+        XCTAssertEqual(d.status, .identified, Self.describe(d))
+        XCTAssertEqual(d.candidates.first?.signatureID, "rothr-oth", Self.describe(d))
+        let ranking = try XCTUnwrap(OTHRRanker.bundled().rank(twin))
+        XCTAssertEqual(ranking.standing.first?.id, "rothr-oth")
+        XCTAssertTrue(ranking.standing.contains { $0.id == "jorn-oth" })
 
         let odd = try XCTUnwrap(nearest(swept, to: 12.0725e6))
         let c = identifier.identify(odd)

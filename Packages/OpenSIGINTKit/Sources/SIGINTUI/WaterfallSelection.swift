@@ -264,10 +264,17 @@ extension StationController {
     /// whole captured span, however narrow the box, for the part of its time
     /// still in the IQ buffer. 0 when none of it is.
     func bytesToHold(_ region: WaterfallRegion) -> Int {
-        guard let ring = recentSignal(of: region)?.ring else { return 0 }
-        let range = region.samples.clamped(to: ring.indexRange)
-        let bytes = range.count * ring.storage.bytesPerSample
-        if range.isEmpty || mayWriteToDisk(ring, range) { return bytes }
+        let bytes: Int
+        let recent = recentSignal(of: region)
+        if let file = signalInFile(of: region, beyond: recent?.coverage) {
+            bytes = file.bytes
+            if mayWriteToDisk(file) { return bytes }
+        } else {
+            guard let ring = recent?.ring else { return 0 }
+            let range = region.samples.clamped(to: ring.indexRange)
+            bytes = range.count * ring.storage.bytesPerSample
+            if range.isEmpty || mayWriteToDisk(ring, range) { return bytes }
+        }
         // In memory it gets what the other boxes leave.
         return min(bytes, max(heldMemoryLimit - heldSignalBytes.memory, 0))
     }
@@ -321,7 +328,12 @@ extension StationController {
     /// tools read the buffer until the copy is ready (well under a second for
     /// most boxes).
     private func hold(_ region: WaterfallRegion, for id: Int) {
-        guard let source = recentSignal(of: region) else { return }
+        let recent = recentSignal(of: region)
+        if let file = signalInFile(of: region, beyond: recent?.coverage) {
+            hold(file, of: region, for: id)
+            return
+        }
+        guard let source = recent else { return }
         let ring = source.ring
         let held = ring.indexRange
         let start = max(region.samples.lowerBound, held.lowerBound)
@@ -342,6 +354,34 @@ extension StationController {
             }.value
             guard let self, let copy else { return }
             let held = HeldSignal(region: region, ring: copy, reception: reception, shortened: !copy.isInFile && end - start > room)
+            if let i = self.selections.firstIndex(where: { $0.id == id && $0.region == region }) {
+                self.selections[i].held = held
+            } else if let box = self.discardedBoxes.first(where: { $0.selection.id == id && $0.selection.region == region }) {
+                // Discarded before the copy was ready.
+                box.selection.held = held
+            }
+        }
+    }
+
+    /// Reads a box's raw signal from the open recording's file. The tools
+    /// read the file themselves until the copy is ready.
+    private func hold(_ signal: RecordingSignal, of region: WaterfallRegion, for id: Int) {
+        let directory = mayWriteToDisk(signal) ? heldSignalDirectory : nil
+        makeRoom(for: signal.bytes, in: directory)
+        let room = memoryForSignals / signal.storage.bytesPerSample
+        let reception = currentReception(sampleRate: region.sampleRate)
+        let spare = spareRoom
+        holdTask = Task { [weak self] in
+            let copy = await Task.detached(priority: .userInitiated) { () -> SampleRing? in
+                if let directory, (spare ?? Self.spareRoom(in: directory)) > signal.bytes, let file = try? signal.read(inFileAt: directory) { return file }
+                guard room > 0 else { return nil }
+                var newest = signal
+                newest.samples = max(signal.samples.lowerBound, signal.samples.upperBound - room) ..< signal.samples.upperBound
+                return try? newest.read()
+            }.value
+            guard let self, let copy else { return }
+            let held = HeldSignal(region: region, ring: copy, reception: reception,
+                                  shortened: !copy.isInFile && signal.samples.count > room)
             if let i = self.selections.firstIndex(where: { $0.id == id && $0.region == region }) {
                 self.selections[i].held = held
             } else if let box = self.discardedBoxes.first(where: { $0.selection.id == id && $0.selection.region == region }) {
@@ -407,7 +447,7 @@ extension StationController {
     /// Where a region's raw signal is, apart from the boxes' copies: in the
     /// IQ buffer or kept for the paused view, whichever has more of it. Nil
     /// when neither has any.
-    private func recentSignal(of region: WaterfallRegion) -> (ring: SampleRing, coverage: IQCoverage, reception: SignalReception?)? {
+    func recentSignal(of region: WaterfallRegion) -> (ring: SampleRing, coverage: IQCoverage, reception: SignalReception?)? {
         guard let line = displayHistory.line(number: region.lines.upperBound) else { return nil }
         var found: (ring: SampleRing, coverage: IQCoverage, reception: SignalReception?)?
         func consider(_ ring: SampleRing, _ reception: SignalReception?) {
@@ -424,7 +464,9 @@ extension StationController {
     /// How much of a region the IQ buffer, or what is kept for the paused
     /// view, has.
     private func bufferCoverage(of region: WaterfallRegion) -> IQCoverage {
-        recentSignal(of: region)?.coverage ?? IQCoverage(region: region, buffered: nil)
+        let recent = recentSignal(of: region)?.coverage
+        if let file = signalInFile(of: region, beyond: recent) { return IQCoverage(region: region, buffered: file.samples) }
+        return recent ?? IQCoverage(region: region, buffered: nil)
     }
 
     /// How much of a region's raw signal there is, in its box's own copy or
@@ -469,9 +511,6 @@ extension StationController {
         let coverage = coverage(of: selection.region)
         guard let held = selection.held else {
             if coverage.state == .displayOnly {
-                if isDrawn(selection.region) {
-                    return "This box has no raw signal, only the picture: this part was drawn from the recording without playing it. Move the slider to just before it and play."
-                }
                 return "This box has no raw signal, only the picture. " + (sourceRestarted(since: selection.region)
                     ? "The recording was moved back, or the source restarted, after this part was received."
                     : "This part is older than the raw IQ buffer." + (pausedShortfallText.map { " " + $0 } ?? ""))
@@ -499,13 +538,17 @@ extension StationController {
         let recent = recentSignal(of: region)
         let own = heldSignal(for: region)
         let useOwn = own.map { held($0, covers: region) >= recent?.coverage.availableSeconds ?? 0 } ?? false
-        guard let ring = useOwn ? own?.ring : recent?.ring else { return nil }
+        let memory = useOwn ? own?.ring : recent?.ring
+        // What memory does not have in full comes from the open recording's file.
+        let file = signalInFile(of: region, beyond: memory.map { IQCoverage(region: region, buffered: $0.indexRange) })
+        guard memory != nil || file != nil else { return nil }
         let reception = useOwn ? own?.reception : recent?.reception
         // Of the recording the signal came from, which need not be the one open now.
         let savedBand = reception == nil ? savedBand : reception?.recording.flatMap { SavedBand.limits(of: $0.metadata) }
         let length = (reception == nil ? fileSource?.recording : reception?.recording)?.sampleCount
         return await Task.detached(priority: .userInitiated) { () -> BoxSignal? in
-            guard let slice = ring.slice(channel: region.channel, range: region.samples), slice.sampleRate > 0 else { return nil }
+            guard let ring = file.flatMap({ try? $0.read() }) ?? memory,
+                  let slice = ring.slice(channel: region.channel, range: region.samples), slice.sampleRate > 0 else { return nil }
             // The box's last line gives the time, so it stays right after
             // the source starts over and its sample indices with it.
             let shown = region.time.upperBound - Double(region.samples.upperBound - slice.startIndex) / slice.sampleRate

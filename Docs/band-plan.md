@@ -105,3 +105,13 @@ MARS ALE frequencies rest only on listeners' logs compiled in 2019, and say so.
 MARS publishes no full list. The frequencies of the yearly Armed Forces Day test
 are left out, because they change and the newest list that could be read is from
 2022.
+
+On 2027-01-01 the modes were added across HF. The air route bands, and that their voice
+is upper sideband with SELCAL and data beside it, are in Appendix 27 of the ITU Radio Regulations, and
+the mostly military bands beside them in Appendix 26. The oceanic frequencies come from
+47 CFR 87.263(d): North Atlantic, Caribbean and the four Pacific areas. They are carrier
+frequencies, the ones to tune to. The rule lists what may be used, not what is in use
+today. Left out: its South American and South Atlantic lists, and the frequencies of single
+airlines. The ships' voice bands are those of Appendix 17, and the Coast Guard says they use
+upper sideband. Broadcast bands say AM by custom; the rules also allow digital sound. Stretches
+with no settled mode, such as those of fixed stations, say nothing.
