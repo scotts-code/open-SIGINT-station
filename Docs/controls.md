@@ -31,11 +31,11 @@ sidebar's View tab, under Spectrum > Band plan bars. The last one, the Memory ba
 is described in [Memories](memories.md).
 
 - **Band names** says what a stretch is used for, such as 2 meter amateur.
-- **Expected modes** says what is usual there: CW, data, SSB, FM. The color
+- **Expected modes** says what is usual there: CW, data, LSB or USB voice, AM, FM. The color
   shows the kind of signal. A solid white line is where the FCC's amateur
   rules change, and a dotted edge is a voluntary band plan.
 - **Channels** marks single frequencies such as FT8 or a calling frequency,
-  and every channel of CB, FRS, GMRS, MURS, marine, weather radio and TV. Only the
+  and the oceanic air route frequencies, and every channel of CB, FRS, GMRS, MURS, marine, weather radio and TV. Only the
   best known have names; numbers appear for all when you zoom in. The bar
   shows only when the receiver's span has channels.
 - **Mine** holds everything you added or imported in the Band Plan window, so
@@ -79,11 +79,11 @@ Listen Zoom. With no decoder running it is one line.
   their tab then says what they need.
 - Each running decoder has a tab. Its dot is filled while the decoder reads a signal,
   and a triangle means it cannot read where the receiver is now.
-- Under the tabs are the exact band and what the decoder is doing, then its text, oldest at the
-  top. It stays at the newest line unless you scroll up. CW, RTTY, PSK31 and MFSK16 flow as one text, with a
-  new heading after a minute's pause or a move of 100 Hz or more.
+- Under the tabs are the exact band and what the decoder is doing, then its text, newest at the
+  top. Scroll down to read older lines and the text stands still; **Show 3 New** goes back to the top. CW, RTTY, PSK31 and MFSK16 flow as one text, with a
+  new heading after a minute's pause or a move of 100 Hz or more. Their newest line is at the top too.
 - **Listen Here** tunes Listen to the decoder's frequency, **Copy Text** copies the text
-  with its times, **Show in Window** opens the Decoders window, and **Stop** ends the decoder.
+  with its times, oldest first, **Show in Window** opens the Decoders window, and **Stop** ends the decoder.
 - Drag the panel's top edge to change its height; double-click the edge for the default
   height. The disclosure triangle folds it to its tabs. View > Decode Panel hides it.
   Decoding goes on in both cases.
