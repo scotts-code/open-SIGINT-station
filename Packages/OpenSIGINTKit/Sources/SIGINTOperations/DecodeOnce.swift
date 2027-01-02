@@ -53,6 +53,21 @@ package enum DecodeOnce {
             // Room for noise beside the tones, and for a box drawn on one side of them.
             (lo, hi) = (lo - 150, hi + 150)
         }
+        var samples = samples, cut = ""
+        if decoderID == FSKDecoder.id {
+            guard hi - lo <= Self.fskBoxHz else {
+                return failed("FSK can search \(FrequencyLabel.khz(Self.fskBoxHz)) at most, and this box is wider. Draw a narrower one around the two tones.")
+            }
+            // Room for noise beside the tones.
+            let room = max(200, 0.15 * (hi - lo))
+            (lo, hi) = (lo - room, hi + room)
+            // A long box of a wide band holds more than can be searched in reasonable time.
+            let most = Int(Self.fskBoxSamples / (2.5 * (hi - lo)) * sampleRate)
+            if samples.count / 2 > most {
+                samples = Array(samples[..<(2 * most)])
+                cut = " Only the first \(Int(Double(most) / sampleRate)) s of the box were searched."
+            }
+        }
         if decoderID == PSK31Decoder.id || decoderID == MFSK16Decoder.id, hi - lo < 3_000 {
             // Room for noise beside the signal, and for a box drawn a little off it.
             (lo, hi) = (lo - 100, hi + 100)
@@ -99,10 +114,13 @@ package enum DecodeOnce {
                block: IQBlock(samples: channel.samples, sampleRate: channel.sampleRate, centerFrequency: (lo + hi) / 2, startIndex: 0),
                lowerHz: lo, upperHz: hi)) {
             return (outcome, "There is a two-tone (FSK) signal in this box, its tones about \(Int((shift / 10).rounded()) * 10) Hz apart, but no RTTY text "
-                + "was found in it. It may be encrypted, or send another code.")
+                + "was found in it. It may be encrypted, or send another code. Decode the box with FSK to see its speed and bits.")
         }
-        return (outcome, resultText(outcome, decoderID: decoderID, name: name, hearsSignal: hears))
+        return (outcome, resultText(outcome, decoderID: decoderID, name: name, hearsSignal: hears) + cut)
     }
+
+    /// The widest box searched for two-tone signals, and the most samples of one (at 2.5 a hertz).
+    private static let fskBoxHz = 100_000.0, fskBoxSamples = 3e6
 
     /// One or two sentences on how a one-off decode of a box went, for
     /// wherever it was asked for.
@@ -110,6 +128,9 @@ package enum DecodeOnce {
         switch outcome {
         case let .decoded(messages) where !messages.isEmpty && decoderID == SSTVDecoder.id:
             return "SSTV: found \(messages.count) \(messages.count == 1 ? "picture" : "pictures") in this box."
+        case let .decoded(messages) where !messages.isEmpty && decoderID == FSKDecoder.id:
+            let count = messages.filter { $0.fields["kind"] == "summary" }.count
+            return "FSK: found \(count) two-tone \(count == 1 ? "signal" : "signals") in this box."
         case let .decoded(messages) where !messages.isEmpty:
             return "\(name): read \(messages.count) \(messages.count == 1 ? "message" : "messages") in this box."
         case .decoded where hearsSignal:
@@ -122,6 +143,7 @@ package enum DecodeOnce {
             case CWDecoder.id: text += " The box must take in at least 3 characters, with evenly sent dots and dashes."
             case RTTYDecoder.id:
                 text += " The box must take in both tones and at least 5 characters. If RTTY Settings are not on Automatic, they must match the signal."
+            case FSKDecoder.id: text += " The box must take in both tones and at least 60 bits: about 2 seconds at 50 baud."
             case PSK31Decoder.id: text += " The box must take in at least 5 characters, about 2 seconds of typing."
             case MFSK16Decoder.id: text += " The box must take in all 16 tones (about 250 Hz) and at least 5 seconds."
             case APRSDecoder.id: text += " The box must take in a whole packet, about 1 second, and be centered on the channel."
@@ -177,9 +199,25 @@ package enum DecodeOnce {
             let pipeline = DecoderPipeline(plan: plan, registry: registry, centerHz: fc, sampleRate: recording.sampleRate,
                                            timeBase: DecoderTimeBase(referenceIndex: 0, referenceTime: t0, sampleRate: recording.sampleRate),
                                            sourceName: recording.name)
-            guard !plan.jobs.isEmpty else { return .success(([], plan)) }
             let end = recording.metadata.captureStarts.dropFirst().first { $0 > 0 } ?? recording.sampleCount
             var events: [DecoderPipelineEvent] = []
+            if recording.sampleRate <= 1.25 * fskBoxHz {
+                let half = 0.4 * recording.sampleRate
+                // The sides of a saved box are empty.
+                let band = SavedBand.limits(of: recording.metadata) ?? fc - half ... fc + half
+                let count = min(end, Int(fskBoxSamples))
+                let samples = try SampleConverter.complexFloats(from: reader.readRaw(at: 0, count: count), datatype: recording.datatype)
+                if case let .decoded(found) = registry.run(FSKDecoder.id, on: DecoderInput(
+                    block: IQBlock(samples: samples, sampleRate: recording.sampleRate, centerFrequency: fc, startIndex: 0),
+                    lowerHz: max(band.lowerBound, fc - half), upperHz: min(band.upperBound, fc + half), startTime: t0)), !found.isEmpty {
+                    events.append(.decoded(jobID: "fsk", found.enumerated().map { i, m in
+                        // Numbers the pipeline does not use.
+                        DecodeLogEntry(id: -1 - i, time: Date(timeIntervalSince1970: t0 + m.timeOffset), decoderID: m.decoderID, source: recording.name,
+                                       frequencyHz: m.frequencyHz, snrDB: m.snrDB, text: m.text, fields: m.fields)
+                    }))
+                }
+            }
+            guard !plan.jobs.isEmpty else { return .success((events, plan)) }
             var index = 0
             let chunk = DecoderPlan.pieceLength(sampleRate: recording.sampleRate, atMost: 1 << 20)
             while index < end {

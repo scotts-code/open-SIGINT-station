@@ -64,6 +64,10 @@ public struct DecodeJobStatus: Equatable, Sendable, Identifiable {
             if lastCount > 0 { return "RTTY signal, reading it" + read }
             return (hearsSignal ? "two-tone signal, but no RTTY text in it now" : "listening, no pair of RTTY tones found now") + read
         }
+        if id.hasPrefix("fsk") {
+            if lastWindow == nil { return "listening" }
+            return hearsSignal ? "two-tone signal found" : "listening, no two-tone signal found now"
+        }
         for (prefix, name) in [("psk31", "PSK31"), ("mfsk16", "MFSK16")] where id.hasPrefix(prefix) {
             let read = total == 0 ? "" : ", \(total) \(total == 1 ? "line" : "lines") so far"
             if lastWindow == nil { return "listening" }

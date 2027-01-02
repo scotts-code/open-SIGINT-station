@@ -7,7 +7,7 @@ import SIGINTOperations
 /// Every live decoder a memory can start, by the name it is saved under.
 /// (`LiveDecoder` has only those the signal matches can offer.)
 enum MemoryDecoder: String, CaseIterable, Identifiable, Sendable {
-    case cw, rtty, psk31, mfsk16, ft8, ft4, wspr, aprs, sstv, selcal, dstar, mesh, adsb, radiosonde
+    case cw, rtty, fsk, psk31, mfsk16, ft8, ft4, wspr, aprs, sstv, selcal, dstar, mesh, adsb, radiosonde
 
     var id: String { rawValue }
 
@@ -15,6 +15,7 @@ enum MemoryDecoder: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .cw: return "CW"
         case .rtty: return "RTTY"
+        case .fsk: return "FSK"
         case .psk31: return "PSK31"
         case .mfsk16: return "MFSK16"
         case .ft8: return "FT8"
@@ -35,6 +36,7 @@ enum MemoryDecoder: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .cw: return \.cwLive
         case .rtty: return \.rttyLive
+        case .fsk: return \.fskLive
         case .psk31: return \.psk31Live
         case .mfsk16: return \.mfsk16Live
         case .ft8: return \.ft8Live

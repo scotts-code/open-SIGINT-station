@@ -189,6 +189,13 @@ extension DecoderRunner {
                 $0.decoderID == new.decoderID && $0.source == new.source && $0.fields["raw"] == new.fields["raw"] && abs($0.time.timeIntervalSince(new.time)) < 0.1
             }
         }
+        if new.decoderID == FSKDecoder.liveID {
+            // Read again after the receiver or the searched band moved.
+            let near = entries.suffix(200).filter { $0.decoderID == new.decoderID && abs($0.frequencyHz - new.frequencyHz) < 50 }
+            if new.fields["kind"] == "bits" { return near.contains { $0.fields["kind"] == "bits" && $0.time <= new.time.addingTimeInterval(0.01) && new.end <= $0.end.addingTimeInterval(0.01) } }
+            guard let last = near.last, near.last(where: { $0.fields["kind"] == "summary" })?.text == new.text else { return false }
+            return abs(new.time.timeIntervalSince(last.end)) < 60
+        }
         if new.decoderID == SELCALDecoder.id {
             // Read again after the receiver or the searched band moved.
             func isLive(_ source: String) -> Bool { source.hasPrefix("SELCAL ") }

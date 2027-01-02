@@ -55,7 +55,10 @@ public struct RTTYDecoder: SignalDecoder {
         )
     }
 
-    public func decode(_ input: DecoderInput, clearance: DecodeClearance) throws -> [DecodedMessage] {
+    public func decode(_ input: DecoderInput, clearance: DecodeClearance) throws -> [DecodedMessage] { read(input) }
+
+    /// For a band a decode was allowed in.
+    func read(_ input: DecoderInput) -> [DecodedMessage] {
         guard let fc = input.block.centerFrequency, input.block.count > 0 else { return [] }
         var taken: [Double] = [], out: [DecodedMessage] = []
         var found = 0

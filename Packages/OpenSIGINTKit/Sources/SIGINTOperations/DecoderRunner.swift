@@ -87,6 +87,7 @@ public final class DecoderRunner {
         let names = [("FT8", old.ft8Live, settings.ft8Live), ("FT4", old.ft4Live, settings.ft4Live), ("WSPR", old.wsprLive, settings.wsprLive),
                      ("Meshtastic", old.meshLive, settings.meshLive), ("D-STAR", old.dstarLive, settings.dstarLive),
                      ("CW", old.cwLive, settings.cwLive), ("RTTY", old.rttyLive, settings.rttyLive),
+                     ("FSK", old.fskLive, settings.fskLive),
                      ("PSK31", old.psk31Live, settings.psk31Live), ("MFSK16", old.mfsk16Live, settings.mfsk16Live),
                      ("APRS", old.aprsLive, settings.aprsLive), ("SSTV", old.sstvLive, settings.sstvLive),
                      ("SELCAL", old.selcalLive, settings.selcalLive),
@@ -260,6 +261,7 @@ public final class DecoderRunner {
     /// from the recording's start time), Meshtastic on the chosen presets,
     /// APRS on its channels, SSTV on its usual frequencies, SELCAL in the HF air route bands,
     /// ADS-B on 1090 MHz, weather balloons on 400-406 MHz.
+    /// A narrow recording, such as a saved box, is also searched for two-tone (FSK) signals.
     /// Only the first capture segment is used if the recording was retuned.
     /// Does nothing while another one is being decoded.
     /// - Parameter done: told how it went, in words.
@@ -282,7 +284,8 @@ public final class DecoderRunner {
                 apply(events)
                 let count = events.reduce(0) { n, e in if case let .decoded(_, list) = e { return n + list.count } else { return n } }
                 var text = "\(url.deletingPathExtension().lastPathComponent): \(count) decoded"
-                text += plan.jobs.isEmpty ? ". No FT8, FT4, WSPR, APRS, SELCAL, Meshtastic, ADS-B or weather balloon frequency is inside this recording. For D-STAR, open the recording and turn on Live D-STAR." : " on " + plan.jobs.map(\.label).joined(separator: ", ") + "."
+                let places = (events.contains { if case .decoded("fsk", _) = $0 { return true } else { return false } } ? ["FSK"] : []) + plan.jobs.map(\.label)
+                text += places.isEmpty ? ". No FT8, FT4, WSPR, APRS, SELCAL, Meshtastic, ADS-B or weather balloon frequency is inside this recording. For D-STAR, open the recording and turn on Live D-STAR." : " on " + places.joined(separator: ", ") + "."
                 let notes = plan.blocked.map { "\($0.label) blocked by the privacy policy" } + plan.notes
                 if !notes.isEmpty { text += " " + notes.joined(separator: " ") }
                 if plan.jobs.contains(where: { $0.decoderID == ADSBDecoder.id }) { text += " The Aircraft tab lists \(aircraft.count) aircraft." }

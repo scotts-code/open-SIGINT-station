@@ -270,6 +270,7 @@ public final class DecoderController {
                                         SelectionDecoder(id: ALEDecoder.id, name: "ALE"),
                                         SelectionDecoder(id: CWDecoder.id, name: "CW (Morse)"),
                                         SelectionDecoder(id: RTTYDecoder.id, name: "RTTY"),
+                                        SelectionDecoder(id: FSKDecoder.id, name: "FSK (Shift, Speed and Bits)"),
                                         SelectionDecoder(id: PSK31Decoder.id, name: "PSK31"), SelectionDecoder(id: MFSK16Decoder.id, name: "MFSK16"),
                                         SelectionDecoder(id: APRSDecoder.id, name: "APRS (Packet Radio)"),
                                         SelectionDecoder(id: SSTVDecoder.id, name: "SSTV (Pictures)"),
@@ -367,6 +368,7 @@ public final class DecoderController {
     /// from the recording's start time), Meshtastic on the chosen presets,
     /// APRS on its channels, SSTV on its usual frequencies, SELCAL in the HF air route bands,
     /// ADS-B on 1090 MHz, weather balloons on 400-406 MHz.
+    /// A narrow recording, such as a saved box, is also searched for two-tone (FSK) signals.
     /// Only the first capture segment is used if the recording was retuned.
     public func decodeRecording(url: URL) {
         guard !isDecodingRecording else { return }
