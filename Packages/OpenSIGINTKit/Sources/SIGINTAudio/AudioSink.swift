@@ -3,20 +3,24 @@
 
 import Foundation
 
-/// Demodulated audio on its way to the speakers and the WAV file, fed from
-/// the sound thread and controlled from the main actor.
+/// One listener's sound on its way to the speakers and its sound file, fed
+/// from the sound thread and controlled from the main actor. The file and
+/// `onSound` get the sound as it was made, before volume and mute, which are
+/// the gain of `input`.
 public final class AudioSink: @unchecked Sendable {
     public struct Status {
         public var levelDB: Double
+        /// Whether the listener carries a signal now.
         public var squelchOpen: Bool
         public var recordedSeconds: Double
         public var problem: String?
     }
 
-    public let speakerBuffer = AudioRingBuffer()
+    /// Its place in the mixer.
+    public let input = SoundMixer.Input()
     private let lock = NSLock()
-    private var writer: WAVWriter?
-    private var problem: String?
+    private var file: SoundFile?
+    private var listener: (@Sendable ([Float]) -> Void)?
     private var levelDB = -200.0
     private var open = true
     private var received = 0
@@ -24,42 +28,47 @@ public final class AudioSink: @unchecked Sendable {
 
     public init() {}
 
+    /// Called with each stretch of sound, 48,000 samples a second, on the
+    /// sound thread: it must not wait.
+    public var onSound: (@Sendable ([Float]) -> Void)? {
+        get { lock.withLock { listener } }
+        set { lock.withLock { listener = newValue } }
+    }
+
     public func receive(_ samples: [Float], toSpeakers: Bool, levelDB: Double, squelchOpen: Bool) {
-        if toSpeakers { speakerBuffer.write(samples) }
+        if toSpeakers { input.write(samples) }
         let sounding = samples.reduce(into: 0) { count, sample in if sample != 0 { count += 1 } }
-        lock.withLock {
+        let listener = lock.withLock {
             received += samples.count
             audible += sounding
             self.levelDB = levelDB
             open = squelchOpen
-            guard let writer else { return }
-            do {
-                try writer.append(samples)
-            } catch {
-                self.writer = nil
-                problem = "Audio recording stopped: \(error.localizedDescription)"
-            }
+            file?.append(samples)
+            return self.listener
         }
+        listener?(samples)
     }
 
     public func startFile(url: URL, sampleRate: Int) throws {
-        let new = try WAVWriter(url: url, sampleRate: sampleRate)
-        try lock.withLock {
-            try writer?.finish()
-            writer = new
-            problem = nil
+        let new = try SoundFile(url: url, sampleRate: sampleRate)
+        let old = lock.withLock {
+            defer { file = new }
+            return file
         }
+        try old?.finish()
     }
 
+    /// Returns once the file is complete.
     public func stopFile() throws {
-        try lock.withLock {
-            defer { writer = nil }
-            try writer?.finish()
+        let old = lock.withLock {
+            defer { file = nil }
+            return file
         }
+        try old?.finish()
     }
 
     public func clearSpeakers() {
-        speakerBuffer.removeAll()
+        input.removeAll()
     }
 
     /// Audio samples taken since launch, and how many of them were not silence.
@@ -68,6 +77,9 @@ public final class AudioSink: @unchecked Sendable {
     }
 
     public func status() -> Status {
-        lock.withLock { Status(levelDB: levelDB, squelchOpen: open, recordedSeconds: writer?.duration ?? 0, problem: problem) }
+        lock.withLock {
+            Status(levelDB: levelDB, squelchOpen: open, recordedSeconds: file?.duration ?? 0,
+                   problem: file?.problem.map { "Audio recording stopped: \($0)" })
+        }
     }
 }

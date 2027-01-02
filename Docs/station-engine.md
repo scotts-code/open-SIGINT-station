@@ -83,6 +83,20 @@ holes in the sound. Now the sound has its own way from the ring:
   and everyone else who reads it, keeps the signal as it was received.
 - It skips only when it is over 2 seconds behind, which a Mac that keeps up
   never reaches.
+- The `AudioSink` passes the sound on three ways: to its `SoundMixer.Input`
+  for the speakers, to a sound file (`SoundFile`, written on a queue of its
+  own, so a slow drive never holds up the sound), and to `onSound` for
+  whoever wants to keep it. The last two get it before volume and mute.
+- `SoundMixer` (`SIGINTAudio`) adds up its inputs in stereo on the sound
+  card's thread. Each input has a left and a right gain
+  (`ChannelList.gains` works them out for channels); changes take 10 ms, and
+  a sound that stops short fades. A limiter with 1.3 ms of look-ahead keeps
+  the sum from clipping and leaves it untouched below full level.
+- A receiver's clock and the sound card's never agree exactly. Each input
+  reads its queue a little faster or slower to match (`QueuePace`, by 0.1%
+  at most), so no sound is skipped or missing however long it plays, and
+  receivers with different clocks can play together. Before, the sound broke
+  once the queue had run dry or filled up.
 - `ListenSoundSource` (SIGINTAudio) is how sound made elsewhere, such as HD
   Radio, takes the place of the demodulator's.
 - Listen Zoom stays with the display, which may skip. It cuts a channel of
