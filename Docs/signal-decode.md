@@ -32,6 +32,10 @@ left, the answer still gives the modulation: "2-tone FSK, 850 Hz shift, 75
 baud. The exact system is unknown." Protocols with the same figures stay
 listed, with a note that their decoder read nothing.
 
+For two-tone FSK the general FSK decoder runs last. It shows the bits, and it
+confirms a system only when its published sync pattern is in them, such as
+KW-46. Encrypted signals are named, never decrypted.
+
 ## Where it is not used
 
 The privacy policy is checked before anything is demodulated. In a blocked band,
