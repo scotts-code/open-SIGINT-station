@@ -32,6 +32,13 @@ public final class SignalCheckController {
         public var verdict: SignalVerdict
         /// What it says of the receiver's other lines.
         public var pattern: ClockPattern?
+        /// For a comb: how many of the lines followed moved like this one.
+        public var agreeing: (Int, of: Int)?
+
+        public static func == (a: Finding, b: Finding) -> Bool {
+            a.response == b.response && a.sightings == b.sightings && a.measuredMultiple == b.measuredMultiple && a.verdict == b.verdict
+                && a.pattern == b.pattern && a.agreeing?.0 == b.agreeing?.0 && a.agreeing?.of == b.agreeing?.of
+        }
     }
 
     public enum Outcome: Sendable, Equatable {
@@ -61,6 +68,8 @@ public final class SignalCheckController {
     public private(set) var progress = 0.0
     /// The marker checked last, or now.
     public private(set) var markerID: UUID?
+    /// The comb checked last, or now, instead of a marker.
+    public private(set) var combID: TrackedComb.ID?
     public private(set) var outcome: Outcome?
     /// The pattern just saved.
     public private(set) var saved: ClockPattern?
@@ -95,9 +104,20 @@ public final class SignalCheckController {
     public func check(marker id: UUID) {
         guard !isRunning, let station, let marker = station.marker(id: id) else { return }
         markerID = id
+        combID = nil
         saved = nil
         outcome = nil
         begin { [weak self] center in await self?.run(marker, center: center) }
+    }
+
+    /// Checks a comb the same way, by its strongest lines.
+    public func check(comb id: TrackedComb.ID) {
+        guard !isRunning, let comb = station?.interference.combs.first(where: { $0.id == id })?.comb else { return }
+        markerID = nil
+        combID = id
+        saved = nil
+        outcome = nil
+        begin { [weak self] center in await self?.run(comb, id, center: center) }
     }
 
     private func begin(_ work: @escaping @MainActor (Double) async -> Void) {
@@ -193,6 +213,52 @@ public final class SignalCheckController {
             end(.unsure(stop.text))
             station?.log("Check Signal, marker \(marker.name): can't tell. \(stop.text)")
         } catch {}
+    }
+
+    private func run(_ comb: SpectralComb, _ id: TrackedComb.ID, center: Double) async {
+        let name = InterferenceFormat.title(comb)
+        do {
+            let finding = try await measure(comb, center: center)
+            guard !Task.isCancelled else { return }
+            station?.interference.setOrigin(finding.verdict, of: id)
+            end(.found(finding))
+            station?.log("Check Signal, \(name): \(finding.verdict.title)")
+        } catch let stop as Stop {
+            guard !Task.isCancelled else { return }
+            end(.unsure(stop.text))
+            station?.log("Check Signal, \(name): can't tell. \(stop.text)")
+        } catch {}
+    }
+
+    private func measure(_ comb: SpectralComb, center: Double) async throws -> Finding {
+        let usable = usableWidth
+        let scale = min(1, usable / 200_000)
+        var before = try await observe(at: center, usable: usable, moving: false)
+        progress = 0.3
+        guard let strongest = TuningResponse.checkable(comb, in: before).first else { throw Stop(text: SignalVerdict.combTooWeak) }
+        var candidates = Self.moves.map { ($0 * scale).rounded() }
+        var problem = TuningResponse.Doubt.lost
+        for _ in 0 ..< 2 {
+            guard let move = TuningResponse.clearestMove(of: strongest.frequency, in: before, candidates: candidates) else { break }
+            let moved = try await observe(at: center + move, usable: usable)
+            progress = 0.6
+            let after = try await observe(at: center, usable: usable)
+            progress = 0.9
+            switch TuningResponse.judge(comb: comb, before: before, moved: [moved], after: after) {
+            case .success(let found):
+                let response = found.response
+                let there = response.found(in: moved, levelDB: response.levelDB)?.frequency ?? response.expectedFrequency(center: moved.center)
+                let sightings = [Sighting(center: center, frequency: response.frequency), Sighting(center: moved.center, frequency: there)]
+                var finding = finding(response, sightings, usable: usable)
+                finding.agreeing = (found.agreeing, of: found.followed)
+                return finding
+            case .failure(let doubt): problem = doubt
+            }
+            candidates.removeAll { ($0 > 0) == (move > 0) }
+            before = after
+            progress = 0.5
+        }
+        throw Stop(text: problem == .noLine ? SignalVerdict.combTooWeak : SignalVerdict.text(problem))
     }
 
     private var usableWidth: Double {
@@ -680,10 +746,12 @@ public struct SignalVerdict: Equatable, Sendable {
                 + (receiver.mirrorsAtCenter ? "The real signal is on the other side of the center, at \(mhz(response.source ?? 0))." : "It is a copy of a signal on the other side of the center.")
         case .fixed:
             isFalse = true
-            title = "Made inside the receiver"
+            title = "Made in the receiver, not a signal here"
             let offset = response.frequency - response.center
             explanation = "It stayed \(String(format: "%.1f kHz", abs(offset) / 1e3)) \(offset < 0 ? "below" : "above") the center when the receiver moved, "
-                + "so it is made after the tuning stage and doesn't come in by the antenna."
+                + "so it is made after the tuning stage."
+            advice = "Unplug the antenna. If it stays, the receiver makes it by itself. If it goes, strong signals from outside are mixing in the receiver: "
+                + "lower the gain (on an SDRplay, a higher LNA state), and it should drop faster than real signals do."
         case .oscillatorMultiple(let n):
             isFalse = true
             title = "A false copy made by the receiver"
@@ -713,6 +781,8 @@ public struct SignalVerdict: Equatable, Sendable {
     }
 
     static func signed(_ hertz: Double) -> String { String(format: "%.1f kHz ", abs(hertz) / 1e3) + (hertz < 0 ? "down" : "up") }
+
+    static let combTooWeak = "Fewer than two of the comb's lines stand 10 dB or more out of the noise, which is too few to follow. Try again when it is stronger."
 
     static func text(_ doubt: TuningResponse.Doubt) -> String {
         switch doubt {
