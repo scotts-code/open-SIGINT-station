@@ -114,7 +114,7 @@ let package = Package(
         // handling. No SwiftUI or AppKit, so it builds and is tested on
         // Linux, and a headless station can run it with no window.
         .target(name: "SIGINTStation", dependencies: ["SIGINTCore", "SIGINTProfiles", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay", "SIGINTAudio",
-                                                "CDSPCore"],
+                                                "SIGINTMeasure", "CDSPCore"],
                 swiftSettings: strictConcurrency),
         // What the station does by itself (schedules, alert rules, summaries,
         // scans), without a window.
@@ -204,7 +204,7 @@ let package = Package(
 
         .testTarget(name: "SIGINTCoreTests", dependencies: ["SIGINTCore"]),
         .testTarget(name: "SIGINTStationTests", dependencies: ["SIGINTStation", "SIGINTCore", "SIGINTSources", "SIGINTAnalysis", "SIGINTDisplay", "SIGINTProfiles",
-                                                             "SIGINTAudio", "CDSPCore"], swiftSettings: strictConcurrency),
+                                                             "SIGINTAudio", "SIGINTMeasure", "CDSPCore"], swiftSettings: strictConcurrency),
         .testTarget(name: "SIGINTSourcesTests", dependencies: ["SIGINTSources", "SIGINTCore", "SIGINTAnalysis", "SIGINTProfiles"]),
         // Swift 6.1's Linux Observation library refers to a runtime symbol
         // it does not export; allowing that at link time lets the

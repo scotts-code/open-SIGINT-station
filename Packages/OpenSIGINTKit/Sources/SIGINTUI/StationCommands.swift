@@ -157,8 +157,8 @@ public struct StationCommands: Commands {
     private var receiverMenu: some Commands {
         CommandMenu("Receiver") {
             ForEach(controller.catalog.flatMap(\.devices)) { device in
-                Toggle(device.name, isOn: Binding(
-                    get: { controller.receiver != nil && controller.sourceName == device.name },
+                Toggle(controller.receivers.label(device), isOn: Binding(
+                    get: { controller.receiver != nil && controller.openDevice == device },
                     set: { on in if on { controller.open(device) } }
                 ))
             }
@@ -170,6 +170,8 @@ public struct StationCommands: Commands {
             if controller.needsManualRestart {
                 Button("Restart Receiver") { controller.restartAfterStall() }
             }
+            Button("Receiver Name…") { controller.receivers.askAgain() }
+                .disabled(!controller.receivers.canAsk || controller.receiver == nil)
             Divider()
             Menu("Band") {
                 BandMenuItems(controller: controller) { controller.tune(toBand: $0) }

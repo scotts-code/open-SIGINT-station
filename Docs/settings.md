@@ -7,6 +7,7 @@ thresholds, stays in the main window.
 | Tab | What is in it |
 |---|---|
 | General | Keep the Mac awake, the question about saving the analysis, the timers in the status bar, resetting to defaults, the list of private bands |
+| Receivers | [What is saved for each receiver](receiver-files.md), its name and notes, copies to keep or share |
 | Files | The [save folder](save-folder.md), the storage limits for kept signal and carrier data, and whether decoded bits may be saved |
 | Display | Snapping clicks and markers, how the waterfall follows a retune, tints and filter shading |
 | Decoders | [Where each live decoder looks](decoders.md), the MARS and CAP bands, the Meshtastic region, and the add-in decoders: HD Radio (nrsc5) and digital voice (DSD-neo), with the steps to add each |

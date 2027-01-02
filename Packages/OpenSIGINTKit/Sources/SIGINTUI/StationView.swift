@@ -123,6 +123,7 @@ public struct StationView: View {
             OpenAnalysisPanel(controller: controller) { controller.showingOpenAnalysis = false }
         }
         .memorySheets(controller)
+        .receiverQuestion(controller)
         .sheet(item: $controller.pendingRawImport) { draft in
             RawImportSheet(controller: controller, draft: draft)
         }
@@ -692,10 +693,10 @@ private struct SourceSection: View {
                             Button {
                                 controller.open(device)
                             } label: {
-                                if controller.receiver != nil && controller.sourceName == device.name {
-                                    Label(device.name, systemImage: "checkmark")
+                                if controller.receiver != nil && controller.openDevice == device {
+                                    Label(controller.receivers.label(device), systemImage: "checkmark")
                                 } else {
-                                    Text(device.name)
+                                    Text(controller.receivers.label(device))
                                 }
                             }
                         }
@@ -1488,13 +1489,15 @@ struct ListenControls: View {
         #endif
         filterRow.disabled(playsHD)
         if playsHD {
-            Text("Mode, filter and squelch act on the FM signal, not on HD sound.")
+            Text("Mode, filter, squelch, noise blanker and notches act on the FM signal, not on HD sound.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
         if demod.mode == .nfm { accessToneRow }
         volumeRow
         squelchRow.disabled(playsHD)
+        ListenCleanupRows(controller: controller, valueColumn: Self.listenValueColumn, accessoryWidth: Self.listenAccessoryWidth)
+            .disabled(playsHD)
         if demod.mode != .nfm && demod.mode != .wfm {
             Picker("AGC", selection: $controller.audio.demod.agc) {
                 ForEach(AudioAGC.allCases) { Text($0.name).tag($0) }
@@ -1719,6 +1722,96 @@ struct ListenControls: View {
                     .help("Recordings/Audio/" + url.lastPathComponent + ". Each recording gets its own file.")
             }
         }
+    }
+}
+
+/// Noise blanker and automatic notch, under Squelch.
+private struct ListenCleanupRows: View {
+    @Bindable var controller: StationController
+    let valueColumn: CGFloat
+    let accessoryWidth: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Toggle("Noise blanker", isOn: blankerOn).help(Self.blankerHelp)
+            if let level = controller.audio.blankerDB { blankerLevel(level) }
+            notchToggle
+            if controller.audio.automaticNotch { notchNote }
+            MyNotchesRows(controller: controller)
+        }
+    }
+
+    private var blankerOn: Binding<Bool> {
+        Binding(get: { controller.audio.blankerDB != nil },
+                set: { (on: Bool) in controller.audio.blankerDB = on ? NoiseBlanker.defaultThreshold : nil })
+    }
+
+    private static let blankerHelp: String = """
+        Noise blanker
+        Silences short, strong clicks, such as ignition, electric fences and switching noise, before the filter can stretch them. \
+        It changes only what you hear and Record Audio; raw recordings, the display and the decoders are not touched.
+        """
+
+    private static let notchHelp: String = """
+        Automatic notch
+        Takes up to five steady whistles out of the sound, about half a second after they start, and keeps them out when they fade and return. For AM, USB, LSB and NFM voice; \
+        not for CW, where the tone is the signal, or music, whose held notes it would remove. It changes only what you hear and Record Audio.
+        """
+
+    private func blankerLevel(_ level: Double) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            blankerNote("For short clicks and crackles, not steady hiss.")
+            NumberSlider(title: "Silencing", value: Binding(get: { level }, set: { (new: Double) in controller.audio.blankerDB = new.rounded() }),
+                         range: NoiseBlanker.thresholdRange, step: 1, unit: "dB",
+                         help: "How far above the average signal a click must rise to be silenced. Further right silences weaker clicks too, and at some point the signal itself.",
+                         reversed: true, fieldWidth: 48, valueColumn: valueColumn)
+                .padding(.trailing, accessoryWidth + 4)
+            sliderEnds
+            blankerNote(String(format: "Clicks %.0f dB or more above the average signal go silent.", level))
+            blankerNote(blankedText)
+                .help("The share of the time that is silenced. Above about 5% the blanker takes signal too: move the slider left.")
+        }
+    }
+
+    /// What each end of the blanker's slider does, under the slider itself.
+    private var sliderEnds: some View {
+        HStack(spacing: 0) {
+            Text("Less")
+            Spacer(minLength: 4)
+            Text("More")
+        }
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+        .padding(.leading, 62)
+        .padding(.trailing, valueColumn + accessoryWidth + 10)
+    }
+
+    private func blankerNote(_ text: String) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var blankedText: String {
+        controller.blankedPercent.map { (share: Double) -> String in String(format: "Now silent %.1f%% of the time", share) } ?? "No clicks silenced yet"
+    }
+
+    private var notchToggle: some View {
+        Toggle("Automatic notch", isOn: $controller.audio.automaticNotch)
+            .disabled(!AutomaticNotch.isUseful(in: controller.audio.demod.mode))
+            .help(Self.notchHelp)
+    }
+
+    private var notchNote: some View {
+        Text(notchText).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+    }
+
+    private var notchText: String {
+        guard AutomaticNotch.isUseful(in: controller.audio.demod.mode) else { return "Not used in \(controller.audio.demod.mode.name)" }
+        let tones = controller.notchedTones.map { (tone: Double) -> String in String(format: "%.0f", tone) }
+        return tones.isEmpty ? "No steady whistle heard" : "Removing " + tones.joined(separator: ", ") + " Hz"
     }
 }
 

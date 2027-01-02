@@ -166,6 +166,21 @@ final class CombFinderTests: XCTestCase {
         XCTAssertEqual(grouped.map(\.companions.count), [2, 0])
     }
 
+    /// Seen near 880 and 1,089 MHz: 24.140 with 36.211 kHz, and 193.12 with
+    /// 289.68 kHz, all multiples of 12.070 kHz.
+    func testPartsOfOneFinerCombAreOne() {
+        func comb(_ spacing: Double, from start: Double) -> SpectralComb {
+            SpectralComb(spacing: MeasuredValue(spacing, uncertainty: 0.3, unit: .hertz), anchor: start, lines: [], expectedLines: 0,
+                         log10Chance: -9, alignment: .unknown)
+        }
+        let base = 12_070.1, start = 879.2e6
+        XCTAssertTrue(comb(2 * base, from: start).sharesRate(with: comb(3 * base, from: start + 7 * base)))
+        XCTAssertTrue(comb(24 * base, from: start).sharesRate(with: comb(16 * base, from: start + 40 * base)))
+        XCTAssertFalse(comb(2 * base, from: start).sharesRate(with: comb(3 * base, from: start + 7.4 * base)), "off the grid")
+        XCTAssertFalse(comb(2 * base, from: start).sharesRate(with: comb(3.002 * base, from: start)), "not quite the ratio")
+        XCTAssertEqual(SpectralComb.grouped([comb(2 * base, from: start), comb(3 * base, from: start + 7 * base)]).count, 1)
+    }
+
     func testTwoCombsAreToldApart() throws {
         var scene = fmScene(seed: 4)
         for k in 397 ... 401 { scene.line(Double(k) * 259_213, levelDB: -82) }
@@ -185,6 +200,73 @@ final class CombFinderTests: XCTestCase {
                 s.line(102.2e6 + 2e6 * s.random.nextUniform(), levelDB: -95 + 15 * s.random.nextUniform())
             }
             let result = CombFinder().find(in: s.spectrum(), range: usable(103.2e6))
+            XCTAssertEqual(result.combs.map(\.spacing.value), [], "seed \(seed)")
+        }
+    }
+
+    /// An LED light measured near 7.15 MHz: lines 16 kHz apart that wander
+    /// together by a kilohertz while they are averaged, strong in groups.
+    func testWanderingLightWithLinesInGroups() throws {
+        for (seed, level) in [(21, -88.0), (22, -92), (23, -96)] as [(UInt64, Double)] {
+            var s = TestSpectrum(center: 7.15e6, seed: seed)
+            var k = 0
+            var f = 6.151e6
+            while f < 8.15e6 {
+                // Narrow pulses: the strength swings every 5.4 lines.
+                let swing = abs(sin(Double.pi * Double(k) / 5.4))
+                s.line(f, levelDB: level + 20 * log10(max(swing, 0.01)), width: 20)
+                f += 15_996
+                k += 1
+            }
+            for f in [6.33e6, 6.583e6, 6.836e6, 7.09e6, 7.343e6, 7.596e6] { s.line(f, levelDB: -75) }
+            let result = CombFinder().find(in: s.spectrum(), range: usable(7.15e6), excluded: [7.1485e6 ... 7.1515e6])
+            let light = result.combs.first { abs($0.spacing.value - 15_996) < 16 }
+            XCTAssertNotNil(light, "level \(level): \(result.combs.map(\.spacing.value))")
+        }
+    }
+
+    /// Measured on the air near 1089 MHz.
+    func testVideoLineRateIsSuggested() {
+        let comb = SpectralComb(spacing: MeasuredValue(33_751, uncertainty: 2, unit: .hertz), anchor: 1_088.976e6, lines: [], expectedLines: 9,
+                                log10Chance: -20, alignment: .unknown)
+        XCTAssertEqual(CombCauses.suggest(for: comb).first?.kind, .video)
+    }
+
+    func testNamedSourceIsKnownByItsSpacingAlone() {
+        func comb(_ spacing: Double, error: Double = 0.5, height: Float = 10) -> SpectralComb {
+            let lines = (0 ..< 20).map { SpectralLine(frequency: 7e6 + Double($0) * spacing, levelDB: -90, heightDB: height) }
+            return SpectralComb(spacing: MeasuredValue(spacing, uncertainty: error, unit: .hertz), anchor: 7e6, lines: lines, expectedLines: 20,
+                                log10Chance: -30, alignment: .shifted)
+        }
+        var light = NamedNoiseSource(name: "LED light", comb: comb(15_996))
+        XCTAssertNotNil(light.distance(to: comb(16_000, height: 1)), "weak, and a little off")
+        // Half, double and near misses are other sources.
+        for other in [8_000.0, 31_992, 15_734, 16_100] { XCTAssertNil(light.distance(to: comb(other)), "\(other)") }
+        XCTAssertNil(light.distance(to: comb(16_050, error: 60)), "measured too poorly to say")
+
+        // One that drifted while it was named is known over that range.
+        light.add(comb(16_060))
+        XCTAssertNotNil(light.distance(to: comb(16_080)))
+        light.add(comb(17_000))
+        XCTAssertNil(light.distance(to: comb(16_500)), "never so wide that it matches anything")
+
+        let supply = NamedNoiseSource(name: "Supply", comb: comb(16_090))
+        XCTAssertEqual(NamedNoiseSource.matches(for: comb(16_088), among: [light, supply]).map(\.name), ["Supply", "LED light"])
+        XCTAssertEqual(NamedNoiseSource.matches(for: comb(66_660), among: [light, supply]), [])
+    }
+
+    /// Unrelated lines crowded into the quiet gap between two wide signals:
+    /// counted over the whole span they would look rare, and any few of them
+    /// that happen to be evenly spaced would pass for a comb.
+    func testLinesCrowdedIntoAGapAreNoComb() {
+        for seed in 1 ... 8 as ClosedRange<UInt64> {
+            var s = TestSpectrum(center: 880.7e6, seed: seed)
+            for i in s.power.indices {
+                let f = s.lowest + Double(i) * TestSpectrum.bin
+                if f < 880.2e6 || f > 880.6e6 { s.power[i] *= 300 }
+            }
+            for _ in 0 ..< 60 { s.line(880.21e6 + 0.38e6 * s.random.nextUniform(), levelDB: -96 + 5 * s.random.nextUniform()) }
+            let result = CombFinder().find(in: s.spectrum(), range: usable(880.7e6))
             XCTAssertEqual(result.combs.map(\.spacing.value), [], "seed \(seed)")
         }
     }
@@ -214,6 +296,24 @@ final class CombFinderTests: XCTestCase {
         XCTAssertLessThan(finder.height(of: comb, in: gone.spectrum()) ?? 9, 0.2)
         XCTAssertNil(finder.height(of: comb, in: AveragedSpectrum(levelsDB: weakSpectrum.levelsDB, lowestFrequency: 5e6,
                                                                   binWidth: TestSpectrum.bin, averages: 64)))
+    }
+
+    /// 92 of 268 lines stood out, and the comb was called gone.
+    func testHeightOfACombWithManyWeakLines() throws {
+        let finder = CombFinder()
+        func scene(seed: UInt64) -> AveragedSpectrum {
+            var s = TestSpectrum(center: 7.15e6, seed: seed)
+            for k in 395 ..< 497 where k % 3 == 0 || k % 15 == 1 { s.line(Double(k) * 16_010, levelDB: -90) }
+            return s.spectrum()
+        }
+        var comb = try XCTUnwrap(finder.find(in: scene(seed: 30), range: usable(7.15e6)).combs.first)
+        // As found at the finer spacing.
+        comb.spacing.value = 16_010
+        comb.anchor = comb.nearestLine(to: 7.15e6)
+        XCTAssertLessThan(comb.lines.count * 2, comb.predictedLines(in: comb.range).count)
+        XCTAssertGreaterThan(finder.height(of: comb, in: scene(seed: 31), range: usable(7.15e6)) ?? 0, 5)
+        var nothing = TestSpectrum(center: 7.15e6, seed: 32)
+        XCTAssertLessThan(finder.height(of: comb, in: nothing.spectrum(), range: usable(7.15e6)) ?? 9, 0.4)
     }
 
     func testSpeed() {

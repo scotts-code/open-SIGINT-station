@@ -215,6 +215,64 @@ public struct TuningResponse: Sendable, Equatable {
     ///     no other line can fit a rule by chance (`clearestMove`).
     public static func judge(target: ClosedRange<Double>, before: TuningObservation, moved: [TuningObservation],
                              after: TuningObservation) -> Result<TuningResponse, Doubt> {
+        switch rules(target: target, before: before, moved: moved, after: after) {
+        case .failure(let doubt): return .failure(doubt)
+        case .success(let found):
+            guard let k = found.multiples.first else { return .failure(.lost) }
+            guard found.multiples.count == 1 else { return .failure(.severalFit) }
+            return .success(found.response(k, center: before.center))
+        }
+    }
+
+    /// The same for a comb, whose lines move together: each of its strongest
+    /// lines is judged, and most of them have to agree. One line alone could
+    /// be taken for its neighbor.
+    /// - Returns: how the strongest of the lines that agree moved, and how
+    ///   many did of how many that could be followed.
+    public static func judge(comb: SpectralComb, before: TuningObservation, moved: [TuningObservation],
+                             after: TuningObservation) -> Result<(response: TuningResponse, agreeing: Int, followed: Int), Doubt> {
+        let reach = min(comb.spacing.value / 4, 1_000)
+        var followed: [Followed] = []
+        var doubts: [Doubt] = []
+        for line in checkable(comb, in: before) {
+            switch rules(target: (line.frequency - reach) ... (line.frequency + reach), before: before, moved: moved, after: after) {
+            case .success(let found): followed.append(found)
+            case .failure(let doubt): doubts.append(doubt)
+            }
+        }
+        guard followed.count >= 2 else { return .failure(doubts.first ?? .noLine) }
+        let votes = multiples.map { k in (k: k, count: followed.filter { $0.multiples.contains(k) }.count) }.sorted { $0.count > $1.count }
+        guard votes[0].count >= 2, 3 * votes[0].count >= 2 * followed.count else { return .failure(.lost) }
+        guard votes[0].count > votes[1].count, let first = followed.first(where: { $0.multiples.contains(votes[0].k) }) else {
+            return .failure(.severalFit)
+        }
+        return .success((first.response(votes[0].k, center: before.center), votes[0].count, followed.count))
+    }
+
+    /// The lines of a comb worth following, strongest first.
+    public static func checkable(_ comb: SpectralComb, in seen: TuningObservation) -> [SpectralLine] {
+        let reach = min(comb.spacing.value / 4, 1_000)
+        let lines = comb.allLines.compactMap { line in
+            seen.lines.filter { abs($0.frequency - line.frequency) <= reach && $0.heightDB >= minimumHeightDB }.max { $0.levelDB < $1.levelDB }
+        }
+        return Array(lines.sorted { $0.levelDB > $1.levelDB }.prefix(7))
+    }
+
+    /// One line followed through a move, and every rule that fits it.
+    private struct Followed {
+        var line: SpectralLine
+        var drift: Double
+        var multiples: [Int]
+
+        func response(_ k: Int, center: Double) -> TuningResponse {
+            var response = TuningResponse(multiple: k, frequency: line.frequency, center: center, drift: drift)
+            response.levelDB = line.levelDB
+            return response
+        }
+    }
+
+    private static func rules(target: ClosedRange<Double>, before: TuningObservation, moved: [TuningObservation],
+                              after: TuningObservation) -> Result<Followed, Doubt> {
         guard let line = before.lines.filter({ target.contains($0.frequency) }).max(by: { $0.levelDB < $1.levelDB }),
               line.heightDB >= minimumHeightDB else { return .failure(.noLine) }
         let base = 4 * before.binWidth
@@ -238,10 +296,6 @@ public struct TuningResponse: Sendable, Equatable {
             }
             if found { fits.append(k) }
         }
-        guard let k = fits.first, !moved.isEmpty else { return .failure(.lost) }
-        guard fits.count == 1 else { return .failure(.severalFit) }
-        var response = TuningResponse(multiple: k, frequency: line.frequency, center: before.center, drift: drift)
-        response.levelDB = line.levelDB
-        return .success(response)
+        return .success(Followed(line: line, drift: drift, multiples: moved.isEmpty ? [] : fits))
     }
 }

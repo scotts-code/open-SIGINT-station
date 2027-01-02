@@ -222,7 +222,8 @@ the receiver input and saved without a chain, so they hold whatever chain
 is in front; the chain correction takes levels to the antenna.
 
 Receivers are named by you, never by serial number (the app never stores
-serial numbers; see `ProfileMetadata`).
+serial numbers; see `ProfileMetadata`). Calibrations are kept in each
+receiver's own file: see [receiver-files.md](receiver-files.md).
 
 ### Band-edge roll-off
 

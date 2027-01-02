@@ -17,8 +17,8 @@ extension StationController {
     public func refreshCalibration() {
         components = (try? profileStore.components()) ?? []
         chains = (try? profileStore.chains()) ?? []
-        levelCalibrations = (try? profileStore.levelCalibrations()) ?? []
-        passbandResponses = (try? profileStore.passbandResponses()) ?? []
+        levelCalibrations = receivers.open?.levelCalibrations ?? []
+        passbandResponses = receivers.open?.passbandResponses ?? []
         guard let profile = receiver?.profile else {
             activeChain = nil
             activeLevelCalibration = nil
@@ -27,14 +27,18 @@ extension StationController {
             return
         }
         let input = displayedSettings?.inputName
-        activeChain = try? profileStore.activeChain(receiverID: profile.id, inputName: input)
-        if let saved = try? profileStore.receiver(id: profile.id), saved.frequencyReference != nil {
-            savedFrequencyReference = profileStore.resolvedReference(for: saved)
+        activeChain = receivers.open?.chains[input ?? ""].flatMap { id in chains.first { $0.id == id } }
+        if let reference = receivers.open?.frequencyReference {
+            var saved = profile
+            saved.frequencyReference = reference
+            savedFrequencyReference = resolvedReference(for: saved)
         } else {
-            savedFrequencyReference = nil
+            // Not the open profile's: it has what applied when the receiver
+            // was opened, which may have been forgotten since.
+            savedFrequencyReference = ReceiverProfile.builtIn(id: profile.id)?.effectiveFrequencyReference
         }
         if let conditions = calibrationConditions {
-            activeLevelCalibration = try? profileStore.bestLevelCalibration(for: conditions)
+            activeLevelCalibration = levelCalibrations.best(for: conditions)
         } else {
             activeLevelCalibration = nil
         }
@@ -45,10 +49,6 @@ extension StationController {
             }.max { ($0.date ?? .distantPast) < ($1.date ?? .distantPast) }
         } else {
             activePassband = nil
-        }
-        if let named = levelCalibrations.filter({ $0.conditions.receiverID == profile.id && $0.unitName != nil })
-            .max(by: { ($0.date ?? .distantPast) < ($1.date ?? .distantPast) })?.unitName, guidedRun == nil {
-            calibrationUnitName = named
         }
     }
 
@@ -362,7 +362,10 @@ extension StationController {
     }
 
     public func deleteChain(id: String) {
-        perform { try profileStore.deleteChain(id: id) }
+        perform {
+            try profileStore.deleteChain(id: id)
+            receivers.removeChain(id)
+        }
     }
 
     /// A new, empty chain for the displayed channel's input, put in use.
@@ -378,15 +381,13 @@ extension StationController {
 
     /// Puts a chain (or none) in front of the displayed channel's input.
     public func useChain(id: String?) {
-        guard let profile = receiver?.profile else {
+        guard receiver != nil else {
             errorMessage = "Open a receiver to choose the chain on its input."
             return
         }
         let input = displayedSettings?.inputName
         perform {
-            var assignments = try profileStore.chainAssignments()
-            assignments.assign(chainID: id, receiverID: profile.id, inputName: input)
-            try profileStore.save(assignments)
+            receivers.updateOpen { $0.chains[input ?? ""] = id }
             let name = id.flatMap { id in chains.first { $0.id == id }?.name } ?? "none"
             log("Signal chain on \(input ?? "the input"): \(name)")
         }
@@ -403,23 +404,21 @@ extension StationController {
     // MARK: Frequency reference
 
     /// Saves a frequency reference for the open receiver. It applies to
-    /// measurements at once and to the receiver profile from then on.
+    /// measurements at once and is kept in the receiver's file.
     public func setFrequencyReference(_ reference: FrequencyReference) {
-        guard let current = receiver?.profile else {
+        guard receiver != nil else {
             errorMessage = "Open a receiver to set its frequency reference."
             return
         }
         perform {
-            var profile = (try? profileStore.receiver(id: current.id)) ?? current
-            profile.frequencyReference = reference
-            try profileStore.save(profile)
+            receivers.updateOpen { $0.frequencyReference = reference }
             log("Frequency reference: \(reference.label)")
         }
     }
 
     /// The frequency reference in force for the open receiver.
     public var currentFrequencyReference: FrequencyReference? {
-        activeProfile.map { profileStore.resolvedReference(for: $0) }
+        activeProfile.map { resolvedReference(for: $0) }
     }
 
     /// Records a ppm correction from a known signal, measured with no
@@ -446,13 +445,13 @@ extension StationController {
 
     public func saveLevelCalibration(_ calibration: LevelCalibration) {
         perform {
-            try profileStore.save(calibration)
+            receivers.updateOpen { $0.levelCalibrations.keep(calibration) }
             log("Level calibration saved: \(calibration.tier.label)")
         }
     }
 
     public func deleteLevelCalibration(id: UUID) {
-        perform { try profileStore.deleteLevelCalibration(id: id) }
+        perform { receivers.updateOpen { $0.levelCalibrations.removeAll { $0.id == id } } }
     }
 
     /// Checks a calibrated floor (dBFS per hertz at a frequency) against
@@ -466,9 +465,9 @@ extension StationController {
     // MARK: Helpers
 
     private func perform(_ work: () throws -> Void) {
+        errorMessage = nil
         do {
             try work()
-            errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
         }

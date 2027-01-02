@@ -864,7 +864,7 @@ use (light or dark), and anything cut off or hard to read.
   be there as one row. The FM stations must still be listed by themselves.
 - [ ] Analysis > Interference > Interference Window…: expand a comb, check the
   spacing, the causes and the level chart, then collapse it. Press Set Reference, then switch off or unplug
-  one thing at a time (charger, monitor, hub, LED lights), waiting 10 seconds
+  one thing at a time (charger, monitor, hub, LED lights), waiting 15 seconds
   each. Note what makes the change drop below about -3 dB.
 - [ ] Repeat at 7.15 MHz. Each spacing should be listed once, such as one
   8.000 kHz and one 66.66 kHz comb, with the number of sets when expanded.
@@ -912,6 +912,24 @@ carrier list.
 - [ ] The window says Interference in its title bar. Under Noise Sources the
   list starts at the top, with or without combs. Switch to Site Noise Survey
   and back: expanded cards and the hunt's range should be as you left them.
+
+### A11g. Naming a noise source (needs the RSPduo)
+
+- [ ] Tune to about 7.15 MHz at 2 MS/s with a known noise source on, such as an
+  LED light. Click its comb's label, type a name and press Name Source. The
+  label should read, for example, "16.000 kHz comb: LED light?".
+- [ ] Leave the source on for two minutes: its comb stays listed and is never
+  "Gone", also at 6 MS/s, and there is one row for its spacing. Switch it
+  off: "Gone" follows within about 15 seconds.
+- [ ] Switch the source off for more than a minute, then on again. It should be
+  named again by itself, also after you move its cord or retune.
+- [ ] In Analysis > Interference, under Noise Sources, rename it, then quit and
+  start the app: the new name is there. Remove it: the label goes back to the
+  spacing alone.
+- [ ] Click a strong comb's label and press Check Signal. The receiver moves for
+  about two seconds and goes back, and the answer stays in the comb's details.
+- [ ] In a quiet gap between two strong cellular signals (880.689 MHz at
+  6 MS/s), no comb should be listed unless there is one.
 
 ### A12. Saved analyses (PR 54)
 
@@ -1167,6 +1185,27 @@ With the RSPduo in single-tuner mode (antenna connected or not):
 
 ---
 
+### B3f. One file for each receiver
+
+- [ ] Open the RSPduo. "Which receiver is this?" should open over the main
+  window, with the name RSPduo and a checkbox that lists what was saved for it
+  (birdies, clock patterns, calibrations, notches). Type a name of your own
+  and press **Save**.
+- [ ] Your notches, saved clock patterns (Analysis > Interference) and
+  calibration (Calibration menu) should all still be there.
+- [ ] Tune somewhere, quit and open the app again. It should open the receiver
+  at that place without asking.
+- [ ] The Receiver menu should show your name for it in parentheses. Choose
+  **Receiver Name…**, change the name and press **Save**: the menu follows.
+- [ ] Choose the simulated receiver, tune it somewhere else, and go back to the
+  RSPduo. It should return to its own frequency and gain.
+- [ ] Choose Settings… (⌘,) > **Receivers**. Your RSPduo should be open in the
+  list, with each saved part and its date. **Name and Notes…** should change
+  the name in the Receiver menu too.
+- [ ] Press **Save a Copy…** and save it on the desktop. Press **Forget…** beside
+  My Notches and confirm: the notches go from the display. Press **Load a
+  Copy…**, choose the copy, and press **Load**: they come back.
+
 ## Part C: with the antennas
 
 Random wire on the Hi-Z input, whip on tuner 2. Best done in daylight, when
@@ -1195,6 +1234,25 @@ samples or overloads in dual-tuner mode. This passes the Phase 1 gate.
 - [ ] Try USB/LSB on a 40 m or 20 m SSB signal, and CW. Drag the filter edge
   to change the width. Try squelch and AGC.
 - [ ] Record Audio and play the WAV from `Recordings/Audio`.
+- [ ] In AM on shortwave, find a station with a steady whistle on it and turn on
+  **Automatic notch** (under Squelch). The whistle should fade within a second,
+  with its pitch listed, and the voice should stay. Listen for two minutes: a
+  whistle that fades and comes back should stay out. WWV on 5 or 10 MHz, in USB
+  tuned 1 kHz below it, is a good test.
+- [ ] On a frequency with sharp clicks, turn on **Noise blanker**. The clicks
+  should get quieter, more so as you move **Silencing** to the right, and the
+  last line under it should show a small percentage. The
+  waterfall should look the same with it on and off.
+- [ ] **My Notches**: in Listen Zoom, right-click a steady spike inside your filter
+  and choose **Notch This Spike**. Its tone should stop at once, and a pink
+  notch should show in both displays. Drag its edge wider and narrower, then
+  its middle to move it. Turn it off and on in the list under Automatic notch.
+- [ ] Retune by a few kHz: the notch should stay on its radio frequency. Quit and
+  open the app again: it should still be listed.
+- [ ] Turn on **Hide on the display**: a gray hatched gap should cover the notch, with
+  "1 notch hidden" at the top right. Click **Show** there.
+- [ ] If you have saved lines as the receiver's own, turn on **Receiver's own lines**:
+  the line under it should say how many are saved for this tuning.
 
 **Report:** how the audio sounds in each mode; clicks, dropouts or lag.
 

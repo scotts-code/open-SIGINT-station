@@ -10,13 +10,14 @@ import SIGINTCore
 /// What belongs there: choices made once. What is changed while watching a
 /// signal (gain, FFT size, colors, thresholds) stays in the main window.
 public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
-    case general, files, display, decoders, online
+    case general, receivers, files, display, decoders, online
 
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
         case .general: return "General"
+        case .receivers: return "Receivers"
         case .files: return "Files"
         case .display: return "Display"
         case .decoders: return "Decoders"
@@ -27,6 +28,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
     var symbol: String {
         switch self {
         case .general: return "gearshape"
+        case .receivers: return "antenna.radiowaves.left.and.right"
         case .files: return "folder"
         case .display: return "waveform"
         case .decoders: return "text.bubble"

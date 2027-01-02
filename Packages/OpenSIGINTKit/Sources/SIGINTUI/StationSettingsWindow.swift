@@ -53,6 +53,7 @@ struct StationSettingsView: View {
     @ViewBuilder private func pane(_ tab: SettingsTab) -> some View {
         switch tab {
         case .general: GeneralSettings(controller: controller)
+        case .receivers: ReceiverSettingsPane(controller: controller)
         case .files: FileSettings(controller: controller)
         case .display: DisplaySettings(controller: controller)
         case .decoders: DecoderSettingsPane(controller: controller)
