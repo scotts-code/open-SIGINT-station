@@ -382,7 +382,7 @@ extension SelfTestController {
             lastLook = ContinuousClock.now
             // What the message asks of the user is done here: press Restart,
             // or choose the receiver again once it is attached.
-            if station.needsManualRestart { station.restartAfterStall() }
+            if station.needsManualRestart, station.openDevice != nil { station.restartAfterStall() }
             guard station.openDevice == nil else { continue }
             station.scanReceiversInBackground { [weak self, weak station] in
                 guard let self, let station, isRunning, receiverMayLeave, station.openDevice == nil else { return }

@@ -43,6 +43,19 @@ int oss_sdrplay_load(const char *const *paths, int path_count, char *error, int 
 
 float oss_sdrplay_api_version(void) { return 0; }
 
+void oss_sdrplay_set_checker(const char *program, const char *argument) {
+    (void)program;
+    (void)argument;
+}
+
+int oss_sdrplay_check_service(const char *const *paths, int path_count) {
+    (void)paths;
+    (void)path_count;
+    return 1;
+}
+
+int oss_sdrplay_needs_check(void) { return 0; }
+
 int oss_sdrplay_reset(char *error, int error_length) {
     set_error(error, error_length, unavailable);
     return -1;
@@ -93,9 +106,11 @@ void oss_sdrplay_last_gain_timing(oss_sdrplay_session *session, int *update_ms, 
 #include <dlfcn.h>
 #include <stdarg.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <time.h>
+#include <unistd.h>
 
 #include <sdrplay_api.h>
 
@@ -135,18 +150,35 @@ static int service_closed;
 /// Set when the SDRplay service itself has stopped answering: a call came
 /// back with ServiceNotResponding (the API logs "WaitForResponse for device
 /// command N timed out - suspect Service problem"), the receiver reported a
-/// failure, or a stream stopped after its samples had stopped without the
-/// receiver being unplugged. Closing and reopening the API does not cure
-/// this: GetDevices then writes far past the list it is given (the device
-/// count came back as text from the serial number) and crashed in memmove.
-/// So from then on this run of the app makes no more calls that reach the
-/// service, and reports what to do instead.
+/// failure, or a check after a stall failed. Closing and reopening the API
+/// does not cure this: GetDevices then writes far past the list it is given
+/// (the device count came back as text from the serial number) and crashed in
+/// memmove. So from then on nothing here calls into the service, and the app
+/// reports what to do instead. Only oss_sdrplay_reset (the Restart button)
+/// ends it, once a separate process has found the service well again.
 static atomic_int service_broken;
+/// Set when a stream stopped after its samples had stopped, with no unplug
+/// and no error from the service. A gap of a few seconds does not tell a sick
+/// service from a healthy one, so the next reset checks it first. Until then
+/// it counts as broken.
+static atomic_int service_suspect;
 
-static const char *service_broken_message =
+/// The program that checks the service, and its argument; empty for none.
+static char checker_program[4096], checker_argument[64];
+enum { check_timeout_ms = 5000 };
+
+static const char *service_restart_message =
+    "The SDRplay service stopped responding. Unplug the receiver, restart the service (in Terminal: sudo killall "
+    "sdrplay_apiService), plug the receiver back in, then click Restart. If that does not help, restart the Mac.";
+
+static const char *service_quit_message =
     "The SDRplay service stopped responding. To keep the SDRplay library from crashing the app, it is not used "
     "again until the app restarts. Quit the app, unplug the receiver, restart the service (in Terminal: sudo "
     "killall sdrplay_apiService) or restart the Mac, then plug the receiver in and open the app again.";
+
+static const char *service_broken_message(void) {
+    return checker_program[0] ? service_restart_message : service_quit_message;
+}
 
 /// Notes a result that shows the service has stopped answering.
 static void note_service(int err) {
@@ -228,6 +260,11 @@ int oss_sdrplay_compiled_with_api(void) { return 1; }
 
 static void set_api_error(char *error, int length, const char *what, sdrplay_api_ErrT err) {
     note_service(err);
+    if (atomic_load(&service_broken)) {
+        trace("%s failed, result %d", what, (int)err);
+        set_error(error, length, service_broken_message());
+        return;
+    }
     char message[512];
     const char *reason = api.GetErrorString ? api.GetErrorString(err) : "unknown error";
     snprintf(message, sizeof message, "%s failed: %s", what, reason ? reason : "unknown error");
@@ -247,19 +284,23 @@ static sdrplay_api_ErrT reopen_locked(void) {
     return err;
 }
 
+/// Closes the API once, when nothing uses it, so a sick service can let go of
+/// the receiver. Call with `api_mutex` held.
+static void close_locked(void) {
+    if (service_closed || atomic_load(&active_sessions) != 0) return;
+    api.Close();
+    service_closed = 1;
+}
+
 /// Reopens the API first if the service connection looks broken and no
-/// session is using it. Returns 0, or -1 with a message.
+/// session is using it. Refuses while the service is broken or unchecked.
+/// Returns 0, or -1 with a message.
 static int reset_if_needed(char *error, int error_length) {
-    if (atomic_load(&service_broken)) {
-        // Close once, when nothing uses the API, so the service can let go
-        // of the receiver; then refuse.
+    if (atomic_load(&service_broken) || atomic_load(&service_suspect)) {
         pthread_mutex_lock(&api_mutex);
-        if (!service_closed && atomic_load(&active_sessions) == 0) {
-            api.Close();
-            service_closed = 1;
-        }
+        close_locked();
         pthread_mutex_unlock(&api_mutex);
-        set_error(error, error_length, service_broken_message);
+        set_error(error, error_length, service_broken_message());
         return -1;
     }
     if (!atomic_load(&needs_reset) && !service_closed) return 0;
@@ -272,6 +313,53 @@ static int reset_if_needed(char *error, int error_length) {
         return -1;
     }
     return 0;
+}
+
+/// After a stall or a failure: has a separate process talk to the service,
+/// with this one's connection closed. Returns 0 if the service is well, and
+/// then clears the flags. Call with `api_mutex` held.
+static int check_service_locked(void) {
+    if (!atomic_load(&service_broken) && !atomic_load(&service_suspect)) return 0;
+    if (atomic_load(&active_sessions) != 0) return -1;
+    close_locked();
+    int64_t start = now_ns();
+    oss_check_result result = oss_run_check(checker_program, checker_argument, check_timeout_ms);
+    static const char *const names[] = {"passed", "failed", "timed out", "could not run"};
+    trace("Service check %s after %lld ms", names[result], (long long)((now_ns() - start) / 1000000));
+    atomic_store(&service_broken, result != OSS_CHECK_PASSED);
+    atomic_store(&service_suspect, 0);
+    return result == OSS_CHECK_PASSED ? 0 : -1;
+}
+
+/// GetDevices with its answer checked. A sick service has made it write far
+/// past the list, so it gets a list with room for thousands, and a count or a
+/// serial number that makes no sense marks the service as broken. `found`
+/// holds SDRPLAY_MAX_DEVICES.
+static sdrplay_api_ErrT get_devices(sdrplay_api_DeviceT *found, unsigned int *count) {
+    enum { room = 4096 };
+    *count = 0;
+    sdrplay_api_DeviceT *list = calloc(room, sizeof *list);
+    if (!list) return sdrplay_api_Fail;
+    unsigned int listed = 0;
+    sdrplay_api_ErrT err = api.GetDevices(list, &listed, SDRPLAY_MAX_DEVICES);
+    if (err == sdrplay_api_Success) {
+        int sound = listed <= SDRPLAY_MAX_DEVICES;
+        for (unsigned int i = 0; sound && i < listed; i++) {
+            size_t length = strnlen(list[i].SerNo, sizeof list[i].SerNo);
+            sound = length < sizeof list[i].SerNo;
+            for (size_t c = 0; sound && c < length; c++) sound = list[i].SerNo[c] >= 32 && list[i].SerNo[c] < 127;
+        }
+        if (sound) {
+            memcpy(found, list, listed * sizeof *list);
+            *count = listed;
+        } else {
+            trace("GetDevices gave a list that makes no sense (count %u)", listed);
+            atomic_store(&service_broken, 1);
+            err = sdrplay_api_ServiceNotResponding;
+        }
+    }
+    free(list);
+    return err;
 }
 
 #define LOAD_SYMBOL(field, name)                                                  \
@@ -358,9 +446,10 @@ int oss_sdrplay_reset(char *error, int error_length) {
         set_error(error, error_length, "The SDRplay API is not loaded.");
         return -1;
     }
-    if (atomic_load(&service_broken)) {
+    if (check_service_locked() != 0) {
         pthread_mutex_unlock(&api_mutex);
-        return reset_if_needed(error, error_length);
+        set_error(error, error_length, service_broken_message());
+        return -1;
     }
     sdrplay_api_ErrT err = reopen_locked();
     pthread_mutex_unlock(&api_mutex);
@@ -369,6 +458,36 @@ int oss_sdrplay_reset(char *error, int error_length) {
         return -1;
     }
     return 0;
+}
+
+void oss_sdrplay_set_checker(const char *program, const char *argument) {
+    snprintf(checker_program, sizeof checker_program, "%s", program ? program : "");
+    snprintf(checker_argument, sizeof checker_argument, "%s", argument ? argument : "");
+}
+
+int oss_sdrplay_needs_check(void) { return atomic_load(&service_suspect); }
+
+static void end_check(int signal_number) {
+    (void)signal_number;
+    _exit(2);
+}
+
+int oss_sdrplay_check_service(const char *const *paths, int path_count) {
+    // A crash in the library is an answer here, not something to report.
+    static const int signals[] = {SIGSEGV, SIGBUS, SIGABRT, SIGILL, SIGTRAP, SIGFPE, SIGALRM};
+    for (size_t i = 0; i < sizeof signals / sizeof *signals; i++) signal(signals[i], end_check);
+    // In case the app is gone and cannot end this.
+    alarm(2 * check_timeout_ms / 1000);
+    char error[256];
+    if (oss_sdrplay_load(paths, path_count, error, sizeof error) != 0) return 1;
+    // No LockDeviceApi: ending this process while it held that lock could
+    // keep it from every other program.
+    for (int i = 0; i < 2; i++) {
+        sdrplay_api_DeviceT found[SDRPLAY_MAX_DEVICES];
+        unsigned int count = 0;
+        if (get_devices(found, &count) != sdrplay_api_Success) return 1;
+    }
+    return api.Close() == sdrplay_api_Success ? 0 : 1;
 }
 
 int oss_sdrplay_list(oss_sdrplay_device_info *devices, int max_devices, char *error, int error_length) {
@@ -380,13 +499,12 @@ int oss_sdrplay_list(oss_sdrplay_device_info *devices, int max_devices, char *er
     sdrplay_api_DeviceT found[SDRPLAY_MAX_DEVICES];
     unsigned int count = 0;
     api.LockDeviceApi();
-    sdrplay_api_ErrT err = api.GetDevices(found, &count, SDRPLAY_MAX_DEVICES);
+    sdrplay_api_ErrT err = get_devices(found, &count);
     api.UnlockDeviceApi();
     if (err != sdrplay_api_Success) {
         set_api_error(error, error_length, "Listing SDRplay receivers", err);
         return -1;
     }
-    if (count > SDRPLAY_MAX_DEVICES) count = SDRPLAY_MAX_DEVICES;
     int written = 0;
     for (unsigned int i = 0; i < count && written < max_devices; i++) {
         snprintf(devices[written].serial, OSS_SDRPLAY_SERIAL_LEN, "%s", found[i].SerNo);
@@ -765,9 +883,8 @@ oss_sdrplay_session *oss_sdrplay_start(const char *serial, const oss_sdrplay_con
     sdrplay_api_DeviceT found[SDRPLAY_MAX_DEVICES];
     unsigned int count = 0;
     api.LockDeviceApi();
-    sdrplay_api_ErrT err = api.GetDevices(found, &count, SDRPLAY_MAX_DEVICES);
+    sdrplay_api_ErrT err = get_devices(found, &count);
     int index = -1;
-    if (count > SDRPLAY_MAX_DEVICES) count = SDRPLAY_MAX_DEVICES;
     for (unsigned int i = 0; err == sdrplay_api_Success && i < count; i++) {
         if (strncmp(found[i].SerNo, serial, SDRPLAY_MAX_SER_NO_LEN) == 0) index = (int)i;
     }
@@ -863,7 +980,7 @@ static int update_locked(oss_sdrplay_session *session, const oss_sdrplay_config 
 
 int oss_sdrplay_update(oss_sdrplay_session *session, const oss_sdrplay_config *config, char *error, int error_length) {
     if (atomic_load(&service_broken)) {
-        set_error(error, error_length, service_broken_message);
+        set_error(error, error_length, service_broken_message());
         return -1;
     }
     const oss_sdrplay_config *old = &session->config;
@@ -984,7 +1101,7 @@ void oss_sdrplay_stop(oss_sdrplay_session *session) {
     atomic_store(&session->stopping, 1);
     if (now_ns() - atomic_load(&session->last_samples_ns) > stall_ns) {
         atomic_store(&needs_reset, 1);
-        if (!atomic_load(&session->removed)) atomic_store(&service_broken, 1);
+        if (!atomic_load(&session->removed)) atomic_store(&service_suspect, 1);
     }
     if (in_api_callback) {
         // Called from inside one of the API's callbacks (for example the app
