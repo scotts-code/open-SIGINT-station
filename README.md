@@ -1,8 +1,7 @@
 # open-SIGINT-station
 
-A receive-only spectrum awareness app for macOS, with iPadOS and iOS to follow
-from the same SwiftUI codebase. One or more software-defined radios stream IQ
-to the app, which shows a professional waterfall, measures every emission it
+A receive-only spectrum awareness app for macOS. A software-defined radio
+streams IQ to the app, which shows a professional waterfall, measures every emission it
 finds, labels the ones it can recognize and decodes the ones that have open
 decoders.
 
@@ -13,8 +12,7 @@ for intercepting private communications.
 > **Status:** early development, version 0.1. The Mac app runs and is tested
 > on one Mac with an SDRplay RSPduo. There is no download yet: you build it
 > from source. Some features have only been tested on synthetic signals, and
-> their pages in `Docs/` say so. The next steps are under
-> [Roadmap](#roadmap).
+> their pages in `Docs/` say so.
 
 ## What it does today
 
@@ -63,10 +61,8 @@ hardware can resolve.
 | SDRplay RSPduo | Reference test and validation receiver, one or both tuners | Working; needs the SDRplay API ([setup](Docs/sdrplay-rspduo.md)) |
 | HackRF One | Wideband receiver, up to 6 GHz, receive only | Driver built, not yet tried on the hardware ([notes](Docs/sdr-and-analyzer-profiles.md)) |
 | Amateur radios with an I/Q output, tinySA Ultra+ | Planning measurements | Profiles only, no drivers ([radios](Docs/ham-radio-profiles.md)) |
-| FUNcube Dongle Pro+, HackRF Pro, RTL-SDR and networked SDRs | Additional receivers | Planned |
 
-One receiver runs at a time. Running several at once is
-[planned](#roadmap).
+One receiver runs at a time.
 
 ## Safeguards
 
@@ -84,18 +80,6 @@ The repository itself is guarded too: a privacy check on every commit and in
 CI blocks personal emails, locations, home paths, real recordings and any
 private terms you list. See "Privacy" in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Roadmap
-
-The next big steps, in order. Version 1 ends after step 2.
-
-1. Finish moving the engine out of the interface code
-2. Channels: several listeners and decoders at once on one receiver
-3. Several receivers at once
-4. Channels across receivers
-5. Survey mode: runs without a window and keeps one signal log
-
-Ideas for later are in [future features](Docs/future-features.md).
-
 ## Building
 
 Requires a Mac with Apple silicon, macOS 14 or later and Xcode 16 or later.
@@ -105,7 +89,8 @@ Requires a Mac with Apple silicon, macOS 14 or later and Xcode 16 or later.
 3. Press Run (⌘R).
 
 The Mac build signs to run locally, so no Apple Developer account is needed.
-To build for an iPad or iPhone, choose your personal team under Signing &
+The code also builds for an iPad or iPhone, but the interface is made for the
+Mac. To try it there, choose your personal team under Signing &
 Capabilities first.
 
 To use an SDRplay receiver, install the SDRplay API first, then follow
@@ -201,8 +186,7 @@ included in this repository. Install them from their publisher.
   [exporting to Wireshark](Docs/wireshark-export.md)
 - **Developing:** [the station engine](Docs/station-engine.md),
   [radar test scenes](Docs/radar-test-scenes.md),
-  [the Mac test checklist](Docs/mac-test-checklist.md),
-  [future features](Docs/future-features.md)
+  [the Mac test checklist](Docs/mac-test-checklist.md)
 
 ## Contributing
 
